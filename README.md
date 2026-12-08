@@ -55,6 +55,14 @@ Location meta is exposed on the post endpoints of enabled post types. Anonymous 
 
 `GET /wp-json/geotagr/v1/geocode?type=forward&query=...` and `?type=reverse&lat=...&lng=...` proxy Google lookups from the server. Results are cached for a day. Access is decided by the `geo_tagr_can_geocode` filter; by default anyone who can edit posts of an enabled post type.
 
+### QuickPostr
+
+With [QuickPostr](https://github.com/philhoyt/QuickPostr) 0.21.0 or later active, GeoTagr adds a Location chip to the front-end composer through QuickPostr's [extension API](https://github.com/philhoyt/QuickPostr/blob/main/EXTENSIONS.md). The chip searches for a place or uses the device's position with the provider chosen under Settings > GeoTagr, sends the result as `quickpostr_ext.geo`, and `GeoTagr\QuickPostr::save()` writes the four meta keys and fires `geo_tagr_meta_saved`.
+
+QuickPostr 0.22.0 and later detect `geo_tagr_registers_quickpostr_extension()` and leave the chip to GeoTagr. QuickPostr 0.21.0 still registers its own built-in chip first, and GeoTagr stays out of its way. Return false from the `geo_tagr_quickpostr_extension` filter to use QuickPostr's built-in chip on a newer QuickPostr too.
+
+The chip is `build/quickpostr.js`, registered as the `geotagr-quickpostr` script and enqueued by QuickPostr only where the composer renders.
+
 ### Hooks
 
 | Hook | Type | Purpose |
@@ -68,6 +76,7 @@ Location meta is exposed on the post endpoints of enabled post types. Anonymous 
 | `geo_tagr_geocode_request_args` | filter | Arguments for the outbound Google request |
 | `geo_tagr_geocode_result` | filter | The proxy result before it is cached |
 | `geo_tagr_geocode_cache_ttl` | filter | Cache lifetime in seconds, default one day |
+| `geo_tagr_quickpostr_extension` | filter | Whether GeoTagr registers the QuickPostr composer chip, default true |
 
 ## Development
 
@@ -81,7 +90,7 @@ npm run env:start
 `composer install` also copies Plugin Update Checker into `lib/`.
 
 - `npm start` runs the webpack watch.
-- `npm run build` builds the editor, classic, settings and block assets into `build/`.
+- `npm run build` builds the editor, classic, settings, block and QuickPostr chip assets into `build/`.
 - `npm run lint:js` and `npm run lint:css` run ESLint and Stylelint; `composer lint` runs PHP CodeSniffer.
 - `composer analyse` runs PHPStan.
 - `npm run test:unit` runs the Jest tests in `src/`.
