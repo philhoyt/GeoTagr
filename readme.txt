@@ -24,6 +24,8 @@ Coordinates and the address are private by default. Visitors and other sites rea
 
 Theme and plugin code can read a post's location with `geo_tagr_get_post_meta( $post_id )`.
 
+With QuickPostr (https://github.com/philhoyt/QuickPostr) 0.21.0 or later active, GeoTagr adds a Location chip to the front-end composer: search for a place or use the device's position, and the post is saved with its location. The chip uses the geocoding provider chosen in Settings > GeoTagr.
+
 == External services ==
 
 GeoTagr sends data to third-party services only when an editor looks up a location while writing a post. No visitor data is sent anywhere.
@@ -57,6 +59,10 @@ With the default Private setting, latitude and longitude come back as 0 and the 
 
 Yes. Term slugs encode coordinates to four decimals (about 11 m), and a term is named after the street address when the post has no place name. The Public API visibility setting does not cover terms.
 
+= How does the QuickPostr Location chip work? =
+
+GeoTagr registers itself with QuickPostr's composer extension API (QuickPostr 0.21.0 or later). The chip's value travels with the post as `quickpostr_ext.geo`, and GeoTagr writes the four meta keys and fires `geo_tagr_meta_saved` after the post is created. QuickPostr 0.22.0 and later leave the chip to GeoTagr; 0.21.0 still shows its own built-in chip, which writes the same meta. To hand the chip back to QuickPostr's built-in fallback, return false from the `geo_tagr_quickpostr_extension` filter.
+
 = What does uninstalling remove? =
 
 All four meta keys on every post, the location terms, and the plugin's options, on every site of a multisite network.
@@ -70,6 +76,10 @@ Location access is now decided per post. Users who can edit posts but not a part
 Anonymous REST API reads of latitude, longitude, and address now return 0, 0 and an empty address by default. A value of 0, 0 means redacted or absent, not a real coordinate; do not plot it. Logged-in users who can edit posts, including application-password clients, still receive stored values; the gate is role-level, so any contributor-and-above account reads coordinates on every post. Headless front ends, feeds, or map widgets that read coordinates anonymously need Settings > GeoTagr > Public API visibility set to "Rounded" or "Exact" (Exact restores the previous output). The place name stays public in every mode and can be a precise business or building name. Purge page and object caches after upgrading.
 
 == Changelog ==
+
+= 0.11.0 =
+* Added the Location chip for QuickPostr's front-end composer, registered through QuickPostr's extension API (QuickPostr 0.21.0 or later; 0.22.0 or later uses this chip instead of its built-in one). The chip reads the geocoding provider from Settings > GeoTagr, writes the four location meta keys and fires `geo_tagr_meta_saved`.
+* Added the `geo_tagr_quickpostr_extension` filter and the `geo_tagr_registers_quickpostr_extension()` function, which tells QuickPostr that GeoTagr provides the chip.
 
 = 0.10.3 =
 * Fixed the update checker so a release that is missing its zip is skipped instead of installing GitHub's source archive.

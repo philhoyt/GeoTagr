@@ -51,6 +51,7 @@ require_once GEOTAGR_PLUGIN_DIR . 'includes/class-geocodeproxy.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-locationtaxonomy.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-metabox.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-blockeditor.php';
+require_once GEOTAGR_PLUGIN_DIR . 'includes/class-quickpostr.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-geotagger.php';
 
 /**
@@ -62,6 +63,22 @@ require_once GEOTAGR_PLUGIN_DIR . 'includes/class-geotagger.php';
  */
 function geo_tagr_get_post_meta( int $post_id ): ?array {
 	return \GeoTagr\Meta::get( $post_id );
+}
+
+/**
+ * Whether this GeoTagr registers the Location chip with QuickPostr's composer itself.
+ *
+ * QuickPostr (0.22.0 and later) checks for this function and, when it returns
+ * true, skips the built-in Location chip it ships for older GeoTagr versions.
+ * Returns false when the `geo_tagr_quickpostr_extension` filter turns the
+ * integration off.
+ *
+ * @since 0.11.0
+ *
+ * @return bool
+ */
+function geo_tagr_registers_quickpostr_extension(): bool {
+	return \GeoTagr\QuickPostr::is_enabled();
 }
 
 register_activation_hook(

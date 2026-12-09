@@ -7,5 +7,6 @@ module.exports = {
 		classic: './src/classic/index.js',
 		settings: './src/settings/index.js',
 		'location-name': './src/blocks/location-name/index.js',
+		quickpostr: './src/quickpostr/index.js',
 	},
 };

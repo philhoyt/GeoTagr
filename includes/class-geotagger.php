@@ -29,6 +29,7 @@ class GeoTagger {
 		$block_editor        = new BlockEditor();
 		$metabox             = new Metabox();
 		$location_name_block = new LocationNameBlock();
+		$quickpostr          = new QuickPostr();
 
 		// Bundled translations: the plugin is distributed from GitHub, so there
 		// are no wordpress.org language packs for core to load just-in-time.
@@ -68,6 +69,11 @@ class GeoTagger {
 		add_action( 'enqueue_block_editor_assets', array( $block_editor, 'enqueue' ) );
 		add_action( 'admin_enqueue_scripts', array( $block_editor, 'enqueue_classic' ) );
 		add_action( 'add_meta_boxes', array( $metabox, 'register' ) );
+
+		// QuickPostr's composer: the chip script is registered on init and the
+		// extension on QuickPostr's own hook; both no-op without QuickPostr.
+		add_action( 'init', array( $quickpostr, 'register_script' ) );
+		add_action( 'quickpostr_register_extensions', array( $quickpostr, 'register_extension' ) );
 		add_action( 'save_post', array( $metabox, 'save' ) );
 
 		// Sync taxonomy terms when geo meta is written by any external caller
