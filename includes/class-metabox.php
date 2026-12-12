@@ -22,6 +22,28 @@ class Metabox {
 	private const NONCE_FIELD  = '_geo_tagr_nonce';
 
 	/**
+	 * Form field name => post meta key.
+	 *
+	 * @var array<string, string>
+	 */
+	private const FIELDS = array(
+		'geo_tagr_lat'     => Meta::KEY_LAT,
+		'geo_tagr_lng'     => Meta::KEY_LNG,
+		'geo_tagr_place'   => Meta::KEY_PLACE,
+		'geo_tagr_address' => Meta::KEY_ADDRESS,
+	);
+
+	/**
+	 * Coordinate fields and their largest absolute value.
+	 *
+	 * @var array<string, int>
+	 */
+	private const NUMERIC_LIMITS = array(
+		'geo_tagr_lat' => Meta::MAX_LAT,
+		'geo_tagr_lng' => Meta::MAX_LNG,
+	);
+
+	/**
 	 * Register the metabox on all allowed post types.
 	 *
 	 * Marked __back_compat_meta_box so the block editor, which has its own
@@ -113,68 +135,88 @@ class Metabox {
 	/**
 	 * Save meta when the post is saved.
 	 *
+	 * An empty field deletes its key; an out-of-range or non-numeric
+	 * coordinate leaves the stored value alone.
+	 *
 	 * @param int $post_id Post ID.
 	 */
 	public function save( int $post_id ): void {
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$nonce = isset( $_POST[ self::NONCE_FIELD ] ) ? wp_unslash( $_POST[ self::NONCE_FIELD ] ) : '';
-
-		if ( ! wp_verify_nonce( $nonce, self::NONCE_ACTION ) ) {
+		if ( ! $this->should_save( $post_id ) ) {
 			return;
 		}
 
-		if ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) {
-			return;
-		}
-
-		// save_post also fires for the revision WordPress creates on save.
-		if ( wp_is_post_revision( $post_id ) ) {
-			return;
-		}
-
-		if ( ! current_user_can( 'edit_post', $post_id ) ) {
-			return;
-		}
-
-		if ( ! in_array( get_post_type( $post_id ), Settings::allowed_post_types(), true ) ) {
-			return;
-		}
-
-		$fields = array(
-			'geo_tagr_lat'     => Meta::KEY_LAT,
-			'geo_tagr_lng'     => Meta::KEY_LNG,
-			'geo_tagr_place'   => Meta::KEY_PLACE,
-			'geo_tagr_address' => Meta::KEY_ADDRESS,
-		);
-
-		$numeric_limits = array(
-			'geo_tagr_lat' => Meta::MAX_LAT,
-			'geo_tagr_lng' => Meta::MAX_LNG,
-		);
-
-		foreach ( $fields as $input => $meta_key ) {
-			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
+		foreach ( self::FIELDS as $input => $meta_key ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in should_save().
 			if ( ! isset( $_POST[ $input ] ) || ! is_scalar( $_POST[ $input ] ) ) {
 				continue;
 			}
 
-			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified above.
-			$raw = sanitize_text_field( wp_unslash( (string) $_POST[ $input ] ) );
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- verified in should_save().
+			$value = $this->sanitize_field( $input, sanitize_text_field( wp_unslash( (string) $_POST[ $input ] ) ) );
 
-			if ( isset( $numeric_limits[ $input ] ) && '' !== $raw ) {
-				if ( ! is_numeric( $raw ) || abs( (float) $raw ) > $numeric_limits[ $input ] ) {
-					continue; // Out-of-range or non-numeric: leave the stored value alone.
-				}
-				$raw = (float) $raw;
+			if ( null === $value ) {
+				continue;
 			}
 
-			if ( '' === $raw ) {
+			if ( '' === $value ) {
 				delete_post_meta( $post_id, $meta_key );
 			} else {
-				update_post_meta( $post_id, $meta_key, $raw );
+				update_post_meta( $post_id, $meta_key, $value );
 			}
 		}
 
 		Meta::fire_saved_action( $post_id );
+	}
+
+	/**
+	 * Whether this save_post request is a metabox submission to act on.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return bool False for a missing or bad nonce, an autosave, a revision,
+	 *              a user who cannot edit the post, or a post type GeoTagr is not on.
+	 */
+	private function should_save( int $post_id ): bool {
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$nonce = isset( $_POST[ self::NONCE_FIELD ] ) ? wp_unslash( $_POST[ self::NONCE_FIELD ] ) : '';
+
+		if ( ! wp_verify_nonce( $nonce, self::NONCE_ACTION ) ) {
+			return false;
+		}
+
+		if ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) {
+			return false;
+		}
+
+		// save_post also fires for the revision WordPress creates on save.
+		if ( wp_is_post_revision( $post_id ) ) {
+			return false;
+		}
+
+		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+			return false;
+		}
+
+		return in_array( get_post_type( $post_id ), Settings::allowed_post_types(), true );
+	}
+
+	/**
+	 * Turn a submitted field into the value to store.
+	 *
+	 * @param string $input Form field name, a key of self::FIELDS.
+	 * @param string $raw   Submitted value, already unslashed and sanitized as text.
+	 * @return string|float|null The value to store, '' to delete the key, or
+	 *                           null to leave the stored value alone (a
+	 *                           coordinate that is out of range or not a number).
+	 */
+	private function sanitize_field( string $input, string $raw ): string|float|null {
+		if ( ! isset( self::NUMERIC_LIMITS[ $input ] ) || '' === $raw ) {
+			return $raw;
+		}
+
+		if ( ! is_numeric( $raw ) || abs( (float) $raw ) > self::NUMERIC_LIMITS[ $input ] ) {
+			return null;
+		}
+
+		return (float) $raw;
 	}
 }
