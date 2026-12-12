@@ -7,6 +7,7 @@
  * browser Maps key draws nothing at all, never an OpenStreetMap fallback.
  */
 import { config } from '../../geocoding';
+import { createGoogleMap } from './google';
 import { createLeafletMap } from './leaflet';
 
 /**
@@ -35,5 +36,5 @@ export function pickMapFactory() {
 	if (config().provider === 'nominatim') {
 		return createLeafletMap;
 	}
-	return null;
+	return window.geoTagrData?.googleMapsKey ? createGoogleMap : null;
 }
