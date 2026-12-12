@@ -98,6 +98,37 @@ describe('google proxy routing', () => {
 		expect(await geocodeForward('nowhere')).toBeNull();
 	});
 
+	it('reverse: rejects on an error response instead of returning it as a place', async () => {
+		global.fetch = jest.fn(() =>
+			Promise.resolve({
+				ok: false,
+				status: 403,
+				statusText: 'Forbidden',
+				json: () =>
+					Promise.resolve({
+						code: 'rest_cookie_invalid_nonce',
+						message: 'Cookie check failed',
+						data: { status: 403 },
+					}),
+			})
+		);
+		await expect(geocodeReverse(41.5, -81.7)).rejects.toThrow(
+			'Cookie check failed'
+		);
+	});
+
+	it('forward: rejects on an upstream 502', async () => {
+		global.fetch = jest.fn(() =>
+			Promise.resolve({
+				ok: false,
+				status: 502,
+				statusText: 'Bad Gateway',
+				json: () => Promise.reject(new SyntaxError('not JSON')),
+			})
+		);
+		await expect(geocodeForward('anywhere')).rejects.toThrow('Bad Gateway');
+	});
+
 	it('reverse: passes lat/lng to the proxy', async () => {
 		const calls = mockFetch([
 			{ lat: 41.5, lng: -81.7, name: 'POI', address: 'Addr' },

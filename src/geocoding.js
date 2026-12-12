@@ -123,7 +123,18 @@ function googleProxy(params) {
 	return fetch(url.toString(), {
 		headers: { 'X-WP-Nonce': data.nonce ?? '' },
 	})
-		.then((r) => r.json())
+		.then((r) => {
+			if (r.ok) {
+				return r.json();
+			}
+			// A WP_Error body (expired nonce, upstream 502) is not a result.
+			return r
+				.json()
+				.catch(() => ({}))
+				.then((body) =>
+					Promise.reject(new Error(body?.message || r.statusText))
+				);
+		})
 		.then((result) => result ?? null);
 }
 
