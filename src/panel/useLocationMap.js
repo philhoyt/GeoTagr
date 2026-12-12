@@ -32,6 +32,8 @@ export default function useLocationMap({
 	// Bumped on every attach and detach, so a map that finishes loading
 	// after its container is gone is destroyed instead of kept.
 	const generationRef = useRef(0);
+	// Settles once the latest map creation has started and been cleaned up.
+	const queueRef = useRef(Promise.resolve());
 
 	// The latest values, read when the map is created asynchronously.
 	const latestRef = useRef({});
@@ -52,19 +54,40 @@ export default function useLocationMap({
 				return;
 			}
 			const generation = generationRef.current;
-			const current = latestRef.current;
 			setStatus('loading');
-			factory(node, {
-				center: current.hasPoint ? [current.lat, current.lng] : [0, 0],
-				zoom: current.hasPoint ? LOCATED_ZOOM : WORLD_ZOOM,
-				point: current.hasPoint ? [current.lat, current.lng] : null,
-				interactive,
-				onPick: (pickedLat, pickedLng) =>
-					latestRef.current.onPick?.(pickedLat, pickedLng),
-			}).then(
+
+			// Start only after the previous map on this hook has started and,
+			// if superseded, been destroyed. React's StrictMode attaches the
+			// same element twice in a row; without this the second map would
+			// be created on top of the first one's still-pending setup.
+			const creation = queueRef.current.then(() => {
+				if (generation !== generationRef.current) {
+					return null;
+				}
+				const current = latestRef.current;
+				return factory(node, {
+					center: current.hasPoint
+						? [current.lat, current.lng]
+						: [0, 0],
+					zoom: current.hasPoint ? LOCATED_ZOOM : WORLD_ZOOM,
+					point: current.hasPoint ? [current.lat, current.lng] : null,
+					interactive,
+					onPick: (pickedLat, pickedLng) =>
+						latestRef.current.onPick?.(pickedLat, pickedLng),
+				});
+			});
+			queueRef.current = creation.then(
 				(handle) => {
-					if (generation !== generationRef.current) {
+					if (handle && generation !== generationRef.current) {
 						handle.destroy();
+					}
+				},
+				() => {}
+			);
+
+			creation.then(
+				(handle) => {
+					if (!handle || generation !== generationRef.current) {
 						return;
 					}
 					handleRef.current = handle;

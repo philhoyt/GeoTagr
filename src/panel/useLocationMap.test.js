@@ -106,6 +106,36 @@ it('destroys a map that finishes loading after its container left', async () => 
 	expect(handle.destroy).toHaveBeenCalled();
 });
 
+it('survives StrictMode attaching the same element twice', async () => {
+	const handles = [];
+	let overlapped = false;
+	const factory = jest.fn(() => {
+		// A second map must never start while an earlier one is alive.
+		if (handles.some((h) => !h.destroy.mock.calls.length)) {
+			overlapped = true;
+		}
+		const handle = fakeHandle();
+		handles.push(handle);
+		return Promise.resolve(handle);
+	});
+	pickMapFactory.mockReturnValue(factory);
+	const { StrictMode } = require('react');
+
+	await act(async () =>
+		root.render(
+			<StrictMode>
+				<Harness show lat={1} lng={2} hasPoint />
+			</StrictMode>
+		)
+	);
+
+	expect(overlapped).toBe(false);
+	// One live map; any map started for the discarded attach is destroyed.
+	const live = handles.filter((h) => !h.destroy.mock.calls.length);
+	expect(live).toHaveLength(1);
+	expect(latest.status).toBe('ready');
+});
+
 it('reports an error when the map fails to load', async () => {
 	pickMapFactory.mockReturnValue(() => Promise.reject(new Error('x')));
 	await render({ show: true, lat: 1, lng: 2, hasPoint: true });
