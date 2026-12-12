@@ -2,32 +2,28 @@ import { registerPlugin } from '@wordpress/plugins';
 import { PluginDocumentSettingPanel } from '@wordpress/editor';
 import { useSelect } from '@wordpress/data';
 import { useEntityProp } from '@wordpress/core-data';
-import { TextControl, Button, Notice, Spinner } from '@wordpress/components';
+import { Button } from '@wordpress/components';
 import { useState, useRef, useCallback } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
-import { geocodeForward, geocodeReverse } from '../geocoding';
-import { announceResult } from '../announce';
+import { speak } from '@wordpress/a11y';
 import { LAT_KEY, LNG_KEY, PLACE_KEY, ADDRESS_KEY } from '../meta-keys';
-import useLocationMap from './useLocationMap';
-
-/** Stored precision: 5 decimals ≈ 1 m, more than the taxonomy's 4 needs. */
-const COORD_PRECISION = 1e5;
+import LocationMap from './LocationMap';
+import LocationPickerModal from './LocationPickerModal';
+// Not named style.scss: wp-scripts would split that into style-panel.css,
+// which the editor does not enqueue; this lands in build/panel.css.
+import './panel.scss';
 
 function toNumber(value) {
 	const n = typeof value === 'number' ? value : parseFloat(value);
 	return Number.isFinite(n) ? n : null;
 }
 
-function roundCoord(value) {
-	return Math.round(value * COORD_PRECISION) / COORD_PRECISION;
-}
-
 /**
  * The post's location meta, parsed, with a setter that merges partial edits.
  *
- * @return {{numLat: ?number, numLng: ?number, isPlaceholder: boolean, hasCoords: boolean, place: string, address: string, updateMeta: (patch: Object) => void}}
- *   Parsed coordinates (null when unset), whether they are core's 0,0
- *   placeholder for unset numbers, the place and address, and updateMeta().
+ * @return {{numLat: ?number, numLng: ?number, hasCoords: boolean, place: string, address: string, updateMeta: (patch: Object) => void}}
+ *   Parsed coordinates (null when unset), whether they are a real location
+ *   rather than core's 0,0 placeholder, the place and address, and updateMeta().
  */
 function useGeoMeta() {
 	const postType = useSelect(
@@ -39,8 +35,8 @@ function useGeoMeta() {
 	const [meta, setMeta] = useEntityProp('postType', postType, 'meta');
 	const stored = meta ?? {};
 
-	// Keep the latest meta in a ref so async callbacks (geolocation, fetch)
-	// patch on top of the current edits rather than a stale closure.
+	// Keep the latest meta in a ref so the setter patches on top of the
+	// current edits rather than a stale closure.
 	const metaRef = useRef(stored);
 	metaRef.current = stored;
 
@@ -80,7 +76,6 @@ function useGeoMeta() {
 	return {
 		numLat,
 		numLng,
-		isPlaceholder,
 		hasCoords: numLat !== null && numLng !== null && !isPlaceholder,
 		place: stored[PLACE_KEY] ?? '',
 		address: stored[ADDRESS_KEY] ?? '',
@@ -89,188 +84,62 @@ function useGeoMeta() {
 }
 
 /**
- * The two lookups, with their shared loading and error state.
+ * The post's location as text: place, address and coordinates.
  *
- * @param {(patch: Object) => void} updateMeta Meta setter from useGeoMeta().
- * @return {{error: string, setError: (message: string) => void, loading: boolean, detectLocation: () => void, searchAddress: (address: string) => void}}
- *   detectLocation() stores the rounded device position, then its names;
- *   searchAddress() stores all four values for an address.
+ * @param {Object}  props
+ * @param {?number} props.lat       Latitude.
+ * @param {?number} props.lng       Longitude.
+ * @param {boolean} props.hasCoords Whether lat/lng are a real location.
+ * @param {string}  props.place     Place name.
+ * @param {string}  props.address   Address.
  */
-function useGeoLookup(updateMeta) {
-	const [error, setError] = useState('');
-	const [loading, setLoading] = useState(false);
-
-	function detectLocation() {
-		if (!navigator.geolocation) {
-			setError(
-				__('Geolocation is not supported by your browser.', 'geotagr')
-			);
-			return;
-		}
-		setLoading(true);
-		setError('');
-		navigator.geolocation.getCurrentPosition(
-			(position) => {
-				const latitude = roundCoord(position.coords.latitude);
-				const longitude = roundCoord(position.coords.longitude);
-				updateMeta({ [LAT_KEY]: latitude, [LNG_KEY]: longitude });
-				geocodeReverse(latitude, longitude)
-					.then((result) => {
-						if (result) {
-							updateMeta({
-								[PLACE_KEY]: result.name,
-								[ADDRESS_KEY]: result.address,
-							});
-							announceResult(result);
-						}
-					})
-					.catch(() => {})
-					.finally(() => setLoading(false));
-			},
-			(err) => {
-				setLoading(false);
-				setError(
-					err.message ||
-						__('Could not retrieve your location.', 'geotagr')
-				);
-			}
+function LocationSummary({ lat, lng, hasCoords, place, address }) {
+	if (!hasCoords && !place && !address) {
+		return (
+			<p className="geo-tagr-summary__empty">
+				{__('No location set.', 'geotagr')}
+			</p>
 		);
 	}
-
-	function searchAddress(address) {
-		if (!address?.trim()) {
-			setError(__('Enter an address to search.', 'geotagr'));
-			return;
-		}
-		setLoading(true);
-		setError('');
-		geocodeForward(address)
-			.then((result) => {
-				if (!result) {
-					setError(
-						__('No results found for that address.', 'geotagr')
-					);
-					return;
-				}
-				updateMeta({
-					[LAT_KEY]: result.lat,
-					[LNG_KEY]: result.lng,
-					[PLACE_KEY]: result.name,
-					[ADDRESS_KEY]: result.address,
-				});
-				announceResult(result);
-			})
-			.catch(() =>
-				setError(
-					__('Address lookup failed. Please try again.', 'geotagr')
-				)
-			)
-			.finally(() => setLoading(false));
-	}
-
-	return { error, setError, loading, detectLocation, searchAddress };
-}
-
-/**
- * "Use my location" and "Search on Address", disabled while a lookup runs.
- *
- * @param {Object}     props
- * @param {boolean}    props.loading         Whether a lookup is running.
- * @param {() => void} props.onUseMyLocation Starts the device lookup.
- * @param {() => void} props.onSearch        Starts the address lookup.
- */
-function LookupButtons({ loading, onUseMyLocation, onSearch }) {
 	return (
-		<div className="geo-tagr-actions">
-			<Button
-				__next40pxDefaultSize
-				variant="secondary"
-				onClick={onUseMyLocation}
-				disabled={loading}
-				accessibleWhenDisabled
-			>
-				{loading ? (
-					<>
-						<Spinner />
-						{__('Working…', 'geotagr')}
-					</>
-				) : (
-					__('Use my location', 'geotagr')
-				)}
-			</Button>
-			<Button
-				__next40pxDefaultSize
-				variant="secondary"
-				onClick={onSearch}
-				disabled={loading}
-				accessibleWhenDisabled
-			>
-				{__('Search on Address', 'geotagr')}
-			</Button>
+		<div className="geo-tagr-summary">
+			{place && <p className="geo-tagr-summary__place">{place}</p>}
+			{address && <p className="geo-tagr-summary__address">{address}</p>}
+			{hasCoords && (
+				<p className="geo-tagr-summary__coords">{`${lat}, ${lng}`}</p>
+			)}
 		</div>
 	);
 }
 
-/**
- * The map container and its screen-reader note.
- *
- * @param {Object}                       props
- * @param {(node: ?HTMLElement) => void} props.containerRef Ref callback from useLocationMap().
- */
-function MapPreview({ containerRef }) {
-	return (
-		<>
-			<div
-				ref={containerRef}
-				className="geo-tagr-map"
-				role="region"
-				aria-label={__('Location map preview', 'geotagr')}
-			/>
-			<p className="screen-reader-text">
-				{__(
-					'The map is a visual preview only. Use the Latitude and Longitude fields above to set the location.',
-					'geotagr'
-				)}
-			</p>
-		</>
-	);
-}
-
 function GeoTagrPanel() {
-	const {
-		numLat,
-		numLng,
-		isPlaceholder,
-		hasCoords,
-		place,
-		address,
-		updateMeta,
-	} = useGeoMeta();
-	const { containerRef: mapContainerRef } = useLocationMap({
-		lat: numLat,
-		lng: numLng,
-		hasPoint: hasCoords,
-	});
-	const { error, setError, loading, detectLocation, searchAddress } =
-		useGeoLookup(updateMeta);
+	const { numLat, numLng, hasCoords, place, address, updateMeta } =
+		useGeoMeta();
+	const [isOpen, setIsOpen] = useState(false);
+	const openButtonRef = useRef(null);
+	const hasAnything = hasCoords || !!place || !!address;
 
-	/**
-	 * Build the onChange handler for a coordinate field.
-	 *
-	 * An empty field sends null, which deletes the key (an empty string
-	 * would fail REST schema validation for a number and block the save).
-	 *
-	 * @param {string} key Meta key.
-	 * @return {(value: string) => void} Change handler.
-	 */
-	function onCoordChange(key) {
-		return (value) => {
-			const n = value === '' ? null : toNumber(value);
-			updateMeta({ [key]: n });
-		};
+	function applyLocation(location) {
+		updateMeta({
+			[LAT_KEY]: location.lat,
+			[LNG_KEY]: location.lng,
+			[PLACE_KEY]: location.place,
+			[ADDRESS_KEY]: location.address,
+		});
 	}
 
-	const displayCoord = (n) => (n === null || isPlaceholder ? '' : n);
+	function removeLocation() {
+		// null deletes each key on save.
+		updateMeta({
+			[LAT_KEY]: null,
+			[LNG_KEY]: null,
+			[PLACE_KEY]: null,
+			[ADDRESS_KEY]: null,
+		});
+		speak(__('Location removed.', 'geotagr'));
+		// The Remove button is gone now; keep focus in the panel.
+		openButtonRef.current?.focus();
+	}
 
 	return (
 		<PluginDocumentSettingPanel
@@ -278,60 +147,63 @@ function GeoTagrPanel() {
 			className="geo-tagr-panel"
 			title={__('GeoTagr', 'geotagr')}
 		>
-			{error && (
-				<Notice
-					status="error"
-					isDismissible={true}
-					onRemove={() => setError('')}
-				>
-					{error}
-				</Notice>
+			<LocationSummary
+				lat={numLat}
+				lng={numLng}
+				hasCoords={hasCoords}
+				place={place}
+				address={address}
+			/>
+
+			{hasCoords && (
+				<LocationMap
+					lat={numLat}
+					lng={numLng}
+					hasPoint
+					className="geo-tagr-map"
+					label={__('Location map preview', 'geotagr')}
+					note={__(
+						'The map is a preview only. Use the Change location button to set the location.',
+						'geotagr'
+					)}
+				/>
 			)}
 
-			<TextControl
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-				label={__('Full address', 'geotagr')}
-				value={address}
-				onChange={(v) => updateMeta({ [ADDRESS_KEY]: v })}
-				placeholder={__('Enter an address…', 'geotagr')}
-			/>
-
-			<LookupButtons
-				loading={loading}
-				onUseMyLocation={detectLocation}
-				onSearch={() => searchAddress(address)}
-			/>
-
-			<div className="geo-tagr-fields">
-				<TextControl
+			<div className="geo-tagr-actions">
+				<Button
 					__next40pxDefaultSize
-					__nextHasNoMarginBottom
-					label={__('Latitude', 'geotagr')}
-					value={displayCoord(numLat)}
-					onChange={onCoordChange(LAT_KEY)}
-					type="number"
-					step="any"
-				/>
-				<TextControl
-					__next40pxDefaultSize
-					__nextHasNoMarginBottom
-					label={__('Longitude', 'geotagr')}
-					value={displayCoord(numLng)}
-					onChange={onCoordChange(LNG_KEY)}
-					type="number"
-					step="any"
-				/>
-				<TextControl
-					__next40pxDefaultSize
-					__nextHasNoMarginBottom
-					label={__('Place name', 'geotagr')}
-					value={place}
-					onChange={(v) => updateMeta({ [PLACE_KEY]: v })}
-				/>
+					ref={openButtonRef}
+					variant="secondary"
+					onClick={() => setIsOpen(true)}
+				>
+					{hasAnything
+						? __('Change location', 'geotagr')
+						: __('Set location', 'geotagr')}
+				</Button>
+				{hasAnything && (
+					<Button
+						__next40pxDefaultSize
+						variant="tertiary"
+						isDestructive
+						onClick={removeLocation}
+					>
+						{__('Remove location', 'geotagr')}
+					</Button>
+				)}
 			</div>
 
-			<MapPreview containerRef={mapContainerRef} />
+			{isOpen && (
+				<LocationPickerModal
+					initial={{
+						lat: hasCoords ? numLat : null,
+						lng: hasCoords ? numLng : null,
+						place,
+						address,
+					}}
+					onApply={applyLocation}
+					onClose={() => setIsOpen(false)}
+				/>
+			)}
 		</PluginDocumentSettingPanel>
 	);
 }

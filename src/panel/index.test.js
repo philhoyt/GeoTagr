@@ -1,14 +1,14 @@
 /**
- * Unit tests for the block editor GeoTagr panel.
+ * Unit tests for the block editor GeoTagr panel and its location picker.
  *
- * Pins the meta edits each control and lookup makes, the 0,0 placeholder
- * handling, the announcements, and the map following the coordinates.
+ * Pins the summary, the meta edits made by Remove and by applying the
+ * picker, and that cancelling the picker leaves the post untouched.
  */
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 import { speak } from '@wordpress/a11y';
 import L from 'leaflet';
-import { geocodeForward, geocodeReverse } from '../geocoding';
+import { geocodeSearch } from '../geocoding';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -37,26 +37,47 @@ jest.mock('@wordpress/core-data', () => ({
 		];
 	},
 }));
-jest.mock('@wordpress/components', () => ({
-	TextControl: ({ label, value, onChange }) => (
-		<input
-			aria-label={label}
-			value={value}
-			onChange={(event) => onChange(event.target.value)}
-		/>
-	),
-	Button: ({ children, onClick, disabled }) => (
-		<button type="button" onClick={onClick} data-disabled={disabled}>
-			{children}
-		</button>
-	),
-	Notice: ({ children }) => <div role="alert">{children}</div>,
-	Spinner: () => null,
-}));
+jest.mock('@wordpress/components', () => {
+	const { forwardRef } = require('react');
+	return {
+		TextControl: ({ label, value, onChange, help }) => (
+			<div>
+				<input
+					aria-label={label}
+					value={value}
+					onChange={(event) => onChange(event.target.value)}
+				/>
+				{help && <span className="help">{help}</span>}
+			</div>
+		),
+		Button: forwardRef(
+			({ children, onClick, disabled, type: kind }, ref) => (
+				<button
+					ref={ref}
+
+					type={kind ?? 'button'}
+					onClick={onClick}
+					data-disabled={disabled ? 'true' : 'false'}
+				>
+					{children}
+				</button>
+			)
+		),
+		Modal: ({ title, children, onRequestClose }) => (
+			<div role="dialog" aria-label={title}>
+				<button type="button" onClick={onRequestClose}>
+					Close dialog
+				</button>
+				{children}
+			</div>
+		),
+		Notice: ({ children }) => <div role="alert">{children}</div>,
+	};
+});
 jest.mock('@wordpress/a11y', () => ({ speak: jest.fn() }));
 jest.mock('../geocoding', () => ({
 	config: () => ({ provider: 'nominatim' }),
-	geocodeForward: jest.fn(),
+	geocodeSearch: jest.fn(),
 	geocodeReverse: jest.fn(),
 }));
 jest.mock('leaflet', () => {
@@ -84,7 +105,6 @@ jest.mock('leaflet', () => {
 			tileLayer: jest.fn(() => ({ addTo: jest.fn() })),
 			marker: jest.fn(() => marker),
 			_map: map,
-			_marker: marker,
 		},
 	};
 });
@@ -97,23 +117,25 @@ let root;
 async function mount(meta) {
 	mockInitialMeta = meta;
 	const Panel = mockRender;
-	// Async act: the map is created behind a promise.
+	// Async act: maps are created behind a promise.
 	await act(async () => root.render(<Panel />));
 }
 
-const field = (label) => container.querySelector(`[aria-label="${label}"]`);
+const field = (label) =>
+	container.querySelector(`input[aria-label="${label}"]`);
 const button = (name) =>
-	[...container.querySelectorAll('button')].find((b) =>
-		b.textContent.includes(name)
+	[...container.querySelectorAll('button')].find(
+		(b) => b.textContent === name
 	);
+const dialog = () => container.querySelector('[role="dialog"]');
 
-function type(label, value) {
+async function type(label, value) {
 	const input = field(label);
 	const setter = Object.getOwnPropertyDescriptor(
 		window.HTMLInputElement.prototype,
 		'value'
 	).set;
-	act(() => {
+	await act(async () => {
 		setter.call(input, value);
 		input.dispatchEvent(new Event('input', { bubbles: true }));
 	});
@@ -133,158 +155,150 @@ beforeEach(() => {
 	root = createRoot(container);
 	mockMetaEdits.length = 0;
 	speak.mockClear();
-	geocodeForward.mockReset();
-	geocodeReverse.mockReset();
+	geocodeSearch.mockReset();
 	L.map.mockClear();
-	L.marker.mockClear();
-	L._map.setView.mockClear();
 });
 
 afterEach(() => {
 	act(() => root.unmount());
 	container.remove();
-	delete navigator.geolocation;
 });
 
-describe('GeoTagrPanel fields', () => {
-	it('shows stored values and hides the 0,0 placeholder', async () => {
+describe('GeoTagrPanel summary', () => {
+	it('shows "No location set" and a Set location button, with no map', async () => {
+		await mount({ _geo_tagr_lat: 0, _geo_tagr_lng: 0 });
+		expect(container.textContent).toContain('No location set.');
+		expect(button('Set location')).toBeDefined();
+		expect(button('Remove location')).toBeUndefined();
+		expect(L.map).not.toHaveBeenCalled();
+	});
+
+	it('shows the place, address, coordinates and a preview map', async () => {
 		await mount({
-			_geo_tagr_lat: 0,
-			_geo_tagr_lng: 0,
+			_geo_tagr_lat: 41.5,
+			_geo_tagr_lng: -81.7,
 			_geo_tagr_place: 'Cafe',
 			_geo_tagr_address: '1 Main St',
 		});
-		expect(field('Latitude').value).toBe('');
-		expect(field('Longitude').value).toBe('');
-		expect(field('Place name').value).toBe('Cafe');
-		expect(field('Full address').value).toBe('1 Main St');
-		expect(L._map.setView).toHaveBeenCalledWith([0, 0], 2);
-		expect(L.marker).not.toHaveBeenCalled();
-	});
-
-	it('editing a text field never persists the placeholder', async () => {
-		await mount({
-			_geo_tagr_lat: 0,
-			_geo_tagr_lng: 0,
-			_geo_tagr_place: '',
-		});
-		type('Place name', 'Corner');
-		expect(mockMetaEdits).toEqual([{ _geo_tagr_place: 'Corner' }]);
-	});
-
-	it('a cleared coordinate sends null and a typed one a number', async () => {
-		await mount({ _geo_tagr_lat: 41.5, _geo_tagr_lng: -81.7 });
+		expect(container.textContent).toContain('Cafe');
+		expect(container.textContent).toContain('1 Main St');
+		expect(container.textContent).toContain('41.5, -81.7');
+		expect(button('Change location')).toBeDefined();
+		expect(L.map).toHaveBeenCalledTimes(1);
 		expect(L._map.setView).toHaveBeenCalledWith([41.5, -81.7], 12);
-		expect(L.marker).toHaveBeenCalledWith([41.5, -81.7], {
-			draggable: false,
-		});
+	});
 
-		type('Latitude', '');
-		expect(mockMetaEdits[0]).toEqual({
-			_geo_tagr_lat: null,
+	it('Remove location deletes all four keys', async () => {
+		await mount({
+			_geo_tagr_lat: 41.5,
 			_geo_tagr_lng: -81.7,
+			_geo_tagr_place: 'Cafe',
+			_geo_tagr_address: '1 Main St',
 		});
-
-		type('Latitude', '40.25');
-		expect(mockMetaEdits[1]._geo_tagr_lat).toBe(40.25);
-		expect(L._map.setView).toHaveBeenLastCalledWith([40.25, -81.7], 12);
-		// Clearing the latitude removed the marker, so a new one is placed.
-		expect(L._marker.remove).toHaveBeenCalled();
-		expect(L.marker).toHaveBeenLastCalledWith([40.25, -81.7], {
-			draggable: false,
-		});
+		await click('Remove location');
+		expect(mockMetaEdits).toEqual([
+			{
+				_geo_tagr_lat: null,
+				_geo_tagr_lng: null,
+				_geo_tagr_place: null,
+				_geo_tagr_address: null,
+			},
+		]);
+		expect(container.textContent).toContain('No location set.');
+		expect(document.activeElement).toBe(button('Set location'));
 	});
 });
 
-describe('GeoTagrPanel lookups', () => {
-	it('Search on Address asks for an address first', async () => {
-		await mount({});
-		await click('Search on Address');
-		expect(container.querySelector('[role="alert"]').textContent).toBe(
-			'Enter an address to search.'
-		);
-		expect(geocodeForward).not.toHaveBeenCalled();
-	});
+describe('Location picker', () => {
+	it('applies typed coordinates and names to the post in one edit', async () => {
+		await mount({ _geo_tagr_lat: 0, _geo_tagr_lng: 0 });
+		await click('Set location');
+		expect(dialog()).not.toBeNull();
+		expect(button('Use this location').dataset.disabled).toBe('true');
 
-	it('Search on Address writes all four keys and announces', async () => {
-		geocodeForward.mockResolvedValue({
-			lat: 41.5,
-			lng: -81.7,
-			name: 'Cafe',
-			address: '1 Main St, Cleveland',
-		});
-		await mount({ _geo_tagr_address: '1 main' });
+		await type('Latitude', '41.4993');
+		await type('Longitude', '-81.6944');
+		await type('Place name', 'West Side Market');
+		expect(button('Use this location').dataset.disabled).toBe('false');
 
-		await click('Search on Address');
-
-		expect(geocodeForward).toHaveBeenCalledWith('1 main');
+		await click('Use this location');
 		expect(mockMetaEdits).toEqual([
 			{
+				_geo_tagr_lat: 41.4993,
+				_geo_tagr_lng: -81.6944,
+				_geo_tagr_place: 'West Side Market',
+				_geo_tagr_address: '',
+			},
+		]);
+		expect(dialog()).toBeNull();
+		expect(speak).toHaveBeenCalledWith('Location set.');
+	});
+
+	it.each(['Cancel', 'Close dialog'])(
+		'%s leaves the post untouched',
+		async (closer) => {
+			await mount({
 				_geo_tagr_lat: 41.5,
 				_geo_tagr_lng: -81.7,
 				_geo_tagr_place: 'Cafe',
-				_geo_tagr_address: '1 Main St, Cleveland',
-			},
-		]);
-		expect(speak).toHaveBeenCalledWith('Location found: Cafe');
-	});
+			});
+			await click('Change location');
+			expect(field('Latitude').value).toBe('41.5');
+			await type('Latitude', '10');
+			await type('Place name', 'Elsewhere');
 
-	it('Search on Address reports no result and failure', async () => {
-		await mount({ _geo_tagr_address: 'x' });
-		geocodeForward.mockResolvedValue(null);
-		await click('Search on Address');
-		expect(container.querySelector('[role="alert"]').textContent).toBe(
-			'No results found for that address.'
-		);
+			await click(closer);
+			expect(dialog()).toBeNull();
+			expect(mockMetaEdits).toEqual([]);
+			expect(container.textContent).toContain('Cafe');
+		}
+	);
 
-		geocodeForward.mockRejectedValue(new Error('x'));
-		await click('Search on Address');
-		expect(container.querySelector('[role="alert"]').textContent).toBe(
-			'Address lookup failed. Please try again.'
-		);
-		expect(mockMetaEdits).toEqual([]);
-	});
-
-	it('Use my location rounds the position, then adds the names', async () => {
-		navigator.geolocation = {
-			getCurrentPosition: (resolve) =>
-				resolve({
-					coords: { latitude: 41.1234567, longitude: -81.7654321 },
-				}),
-		};
-		geocodeReverse.mockResolvedValue({ name: '', address: 'Main St' });
-		await mount({ _geo_tagr_lat: 0, _geo_tagr_lng: 0 });
-
-		await click('Use my location');
-
-		expect(geocodeReverse).toHaveBeenCalledWith(41.12346, -81.76543);
-		expect(mockMetaEdits).toEqual([
-			{ _geo_tagr_lat: 41.12346, _geo_tagr_lng: -81.76543 },
-			{
-				_geo_tagr_lat: 41.12346,
-				_geo_tagr_lng: -81.76543,
-				_geo_tagr_place: '',
-				_geo_tagr_address: 'Main St',
-			},
-		]);
-		expect(speak).toHaveBeenCalledWith('Location found: Main St');
-		expect(button('Use my location')).toBeDefined();
-	});
-
-	it('Use my location shows a geolocation error', async () => {
+	it('shows a field error and stays disabled for an out-of-range latitude', async () => {
 		await mount({});
-		await click('Use my location');
-		expect(container.querySelector('[role="alert"]').textContent).toBe(
-			'Geolocation is not supported by your browser.'
+		await click('Set location');
+		await type('Latitude', '95');
+		await type('Longitude', '10');
+		expect(container.textContent).toContain(
+			'Enter a value between -90 and 90.'
+		);
+		expect(button('Use this location').dataset.disabled).toBe('true');
+	});
+
+	it('fills the fields from a chosen search result', async () => {
+		geocodeSearch.mockResolvedValue([
+			{
+				lat: 41.48469,
+				lng: -81.70298,
+				name: 'West Side Market',
+				address: '1979 W 25th St, Cleveland',
+			},
+		]);
+		await mount({});
+		await click('Set location');
+		await type('Search for a place or address', 'west side market');
+		await act(async () => {
+			container.querySelector('form').dispatchEvent(
+				new window.Event('submit', {
+					bubbles: true,
+					cancelable: true,
+				})
+			);
+		});
+		// The first request runs on the next tick (no earlier request to pace).
+		await act(async () => new Promise((r) => setTimeout(r, 0)));
+		expect(geocodeSearch).toHaveBeenCalledWith('west side market');
+		expect(container.textContent).toContain(
+			'Search by OpenStreetMap Nominatim'
 		);
 
-		navigator.geolocation = {
-			getCurrentPosition: (resolve, reject) =>
-				reject({ message: 'User denied' }),
-		};
-		await click('Use my location');
-		expect(container.querySelector('[role="alert"]').textContent).toBe(
-			'User denied'
-		);
+		await act(async () => {
+			[...container.querySelectorAll('li button')][0].dispatchEvent(
+				new window.MouseEvent('click', { bubbles: true })
+			);
+		});
+		expect(field('Latitude').value).toBe('41.48469');
+		expect(field('Place name').value).toBe('West Side Market');
+		expect(field('Full address').value).toBe('1979 W 25th St, Cleveland');
 	});
 });
