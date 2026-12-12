@@ -115,10 +115,7 @@ function nominatimReverse(lat, lng) {
 
 function googleProxy(params) {
 	const data = window.geoTagrData ?? {};
-	const url = new URL(
-		data.proxyUrl ?? '/wp-json/geotagr/v1/geocode',
-		window.location.origin
-	);
+	const url = new URL(data.proxyUrl, window.location.origin);
 	Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
 	return fetch(url.toString(), {
 		headers: { 'X-WP-Nonce': data.nonce ?? '' },

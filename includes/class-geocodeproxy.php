@@ -87,6 +87,15 @@ class GeocodeProxy {
 	}
 
 	/**
+	 * Absolute URL of the proxy route, for the editor scripts.
+	 *
+	 * @return string
+	 */
+	public static function url(): string {
+		return rest_url( self::NAMESPACE . self::ROUTE );
+	}
+
+	/**
 	 * Register the REST route.
 	 */
 	public function register(): void {

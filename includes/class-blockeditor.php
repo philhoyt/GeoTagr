@@ -65,7 +65,7 @@ class BlockEditor {
 					'geocodingProvider' => $provider,
 					'geocodingApiKey'   => 'google' !== $provider ? $api_key : '',
 					'geocodingHasKey'   => '' !== $api_key,
-					'proxyUrl'          => rest_url( 'geotagr/v1/geocode' ),
+					'proxyUrl'          => GeocodeProxy::url(),
 					'nonce'             => wp_create_nonce( 'wp_rest' ),
 				)
 			) . ';',
@@ -118,7 +118,7 @@ class BlockEditor {
 					'geocodingProvider' => $provider,
 					'geocodingApiKey'   => 'google' !== $provider ? $api_key : '',
 					'geocodingHasKey'   => '' !== $api_key,
-					'proxyUrl'          => rest_url( 'geotagr/v1/geocode' ),
+					'proxyUrl'          => GeocodeProxy::url(),
 					'nonce'             => wp_create_nonce( 'wp_rest' ),
 				)
 			) . ';',

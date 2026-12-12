@@ -222,7 +222,7 @@ class QuickPostr {
 
 		return array(
 			'provider' => $provider,
-			'proxyUrl' => rest_url( 'geotagr/v1/geocode' ),
+			'proxyUrl' => GeocodeProxy::url(),
 			'nonce'    => wp_create_nonce( 'wp_rest' ),
 		);
 	}
