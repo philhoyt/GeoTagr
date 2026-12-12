@@ -43,20 +43,20 @@ class Meta {
 	private const GATED_ADDRESS = '_geo_tagr_address';
 
 	/**
-	 * Meta key definitions: key => sanitize callback.
+	 * Meta key definitions: REST type, plus the absolute bound for a number
+	 * or the sanitize callback for a string. Numbers are cast to float in
+	 * register().
 	 *
-	 * @var array<string, array{type: string, sanitize: string, max?: int}>
+	 * @var array<string, array{type: string, sanitize?: string, max?: int}>
 	 */
 	private const KEYS = array(
 		'_geo_tagr_lat'     => array(
-			'type'     => 'number',
-			'sanitize' => 'floatval',
-			'max'      => 90,
+			'type' => 'number',
+			'max'  => 90,
 		),
 		'_geo_tagr_lng'     => array(
-			'type'     => 'number',
-			'sanitize' => 'floatval',
-			'max'      => 180,
+			'type' => 'number',
+			'max'  => 180,
 		),
 		'_geo_tagr_place'   => array(
 			'type'     => 'string',
