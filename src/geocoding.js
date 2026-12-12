@@ -4,13 +4,13 @@
  * Exports geocodeForward(query) and geocodeReverse(lat, lng).
  * Both return a normalised { lat, lng, name, address } object.
  *
- * Provider and API key are read from window.geoTagrData at call time so
+ * The provider is read from window.geoTagrData at call time so
  * they reflect whatever was set server-side via wp_add_inline_script.
  *
  * Google is always proxied server-side, so its key never reaches the
  * browser; the server reports whether a key is saved via geocodingHasKey.
- * Mapbox is called directly, so it needs its key client-side. Either way,
- * falls back to Nominatim when the selected provider has no key saved.
+ * Falls back to Nominatim when Google has no key saved, and for any other
+ * saved provider value (Mapbox was removed in 0.13.0).
  */
 
 import { NOMINATIM_BASE } from './nominatim';
@@ -31,15 +31,14 @@ function stripUnit(query) {
 
 export function config() {
 	const data = window.geoTagrData ?? {};
-	const provider = data.geocodingProvider ?? 'nominatim';
-	const apiKey = data.geocodingApiKey ?? '';
-	// Google is proxied: the key stays on the server, so check the flag
-	// rather than the (intentionally empty) browser key.
-	const hasKey = provider === 'google' ? !!data.geocodingHasKey : !!apiKey;
-	// Fall back to Nominatim when a keyed provider has no key configured.
-	const effective =
-		provider !== 'nominatim' && !hasKey ? 'nominatim' : provider;
-	return { provider: effective, apiKey };
+	// Google is proxied: the key stays on the server, so the server reports
+	// whether one is saved. Anything else, or Google without a key, is
+	// Nominatim.
+	const provider =
+		data.geocodingProvider === 'google' && data.geocodingHasKey
+			? 'google'
+			: 'nominatim';
+	return { provider };
 }
 
 // ─── Nominatim ───────────────────────────────────────────────────────────────
@@ -148,50 +147,6 @@ function googleReverse(lat, lng) {
 	return googleProxy({ type: 'reverse', lat, lng });
 }
 
-// ─── Mapbox Geocoding API (v6) ────────────────────────────────────────────────
-// Geocoding v6 no longer returns POI data (that moved to the Search Box API),
-// so `name` is always empty for Mapbox; only the formatted address is set.
-
-const MAPBOX_BASE = 'https://api.mapbox.com/search/geocode/v6';
-
-function mapboxFeatureToResult(feature, fallbackLat, fallbackLng) {
-	const props = feature.properties ?? {};
-	const [geoLng, geoLat] = feature.geometry?.coordinates ?? [];
-	return {
-		lat: props.coordinates?.latitude ?? geoLat ?? fallbackLat,
-		lng: props.coordinates?.longitude ?? geoLng ?? fallbackLng,
-		name: '',
-		address: props.full_address ?? props.place_formatted ?? '',
-	};
-}
-
-function mapboxForward(query, apiKey) {
-	const url = new URL(`${MAPBOX_BASE}/forward`);
-	url.searchParams.set('q', query);
-	url.searchParams.set('access_token', apiKey);
-	url.searchParams.set('limit', '1');
-	return fetch(url.toString())
-		.then((r) => r.json())
-		.then((data) => {
-			const feature = data.features?.[0];
-			return feature ? mapboxFeatureToResult(feature) : null;
-		});
-}
-
-function mapboxReverse(lat, lng, apiKey) {
-	const url = new URL(`${MAPBOX_BASE}/reverse`);
-	url.searchParams.set('longitude', String(lng));
-	url.searchParams.set('latitude', String(lat));
-	url.searchParams.set('access_token', apiKey);
-	url.searchParams.set('limit', '1');
-	return fetch(url.toString())
-		.then((r) => r.json())
-		.then((data) => {
-			const feature = data.features?.[0];
-			return feature ? mapboxFeatureToResult(feature, lat, lng) : null;
-		});
-}
-
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 /**
@@ -203,12 +158,10 @@ function mapboxReverse(lat, lng, apiKey) {
  */
 export function geocodeForward(query) {
 	const normalised = query.replace(/\s{2,}/g, ' ').trim();
-	const { provider, apiKey } = config();
+	const { provider } = config();
 	switch (provider) {
 		case 'google':
 			return googleForward(normalised);
-		case 'mapbox':
-			return mapboxForward(normalised, apiKey);
 		default:
 			return nominatimForward(normalised);
 	}
@@ -223,12 +176,10 @@ export function geocodeForward(query) {
  * @return {Promise<{lat: number, lng: number, name: string, address: string}|null>} Normalised result or null.
  */
 export function geocodeReverse(lat, lng) {
-	const { provider, apiKey } = config();
+	const { provider } = config();
 	switch (provider) {
 		case 'google':
 			return googleReverse(lat, lng);
-		case 'mapbox':
-			return mapboxReverse(lat, lng, apiKey);
 		default:
 			return nominatimReverse(lat, lng);
 	}

@@ -75,9 +75,8 @@ class BlockEditor {
 	/**
 	 * Print window.geoTagrData before a script, for src/geocoding.js.
 	 *
-	 * A Google key is withheld: Google is called through the server-side
-	 * proxy, so the browser only learns whether a key is saved. A Mapbox
-	 * token is sent because the browser calls Mapbox directly.
+	 * No API key is sent: Google is called through the server-side proxy,
+	 * so the browser only learns whether a key is saved.
 	 *
 	 * @param string $handle Script handle the data is printed before.
 	 */
@@ -90,7 +89,6 @@ class BlockEditor {
 				array(
 					'version'           => GEOTAGR_VERSION,
 					'geocodingProvider' => $provider,
-					'geocodingApiKey'   => 'google' !== $provider ? (string) Settings::get( 'geocoding_api_key' ) : '',
 					'geocodingHasKey'   => Settings::has_api_key(),
 					'proxyUrl'          => GeocodeProxy::url(),
 					'nonce'             => wp_create_nonce( 'wp_rest' ),

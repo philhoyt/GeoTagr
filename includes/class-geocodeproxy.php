@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Registers a REST endpoint that proxies Google Places API calls server-side,
  * keeping the API key out of the browser and sidestepping CORS restrictions.
  *
- * Nominatim and Mapbox support CORS and are called directly from JS.
+ * Nominatim supports CORS and is called directly from JS.
  */
 class GeocodeProxy {
 
