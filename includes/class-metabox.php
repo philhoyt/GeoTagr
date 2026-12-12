@@ -49,10 +49,10 @@ class Metabox {
 	public function render( \WP_Post $post ): void {
 		wp_nonce_field( self::NONCE_ACTION, self::NONCE_FIELD );
 
-		$lat     = (string) get_post_meta( $post->ID, '_geo_tagr_lat', true );
-		$lng     = (string) get_post_meta( $post->ID, '_geo_tagr_lng', true );
-		$place   = (string) get_post_meta( $post->ID, '_geo_tagr_place', true );
-		$address = (string) get_post_meta( $post->ID, '_geo_tagr_address', true );
+		$lat     = (string) get_post_meta( $post->ID, Meta::KEY_LAT, true );
+		$lng     = (string) get_post_meta( $post->ID, Meta::KEY_LNG, true );
+		$place   = (string) get_post_meta( $post->ID, Meta::KEY_PLACE, true );
+		$address = (string) get_post_meta( $post->ID, Meta::KEY_ADDRESS, true );
 		?>
 		<div class="geo-tagr-metabox">
 			<p>
@@ -141,10 +141,10 @@ class Metabox {
 		}
 
 		$fields = array(
-			'geo_tagr_lat'     => '_geo_tagr_lat',
-			'geo_tagr_lng'     => '_geo_tagr_lng',
-			'geo_tagr_place'   => '_geo_tagr_place',
-			'geo_tagr_address' => '_geo_tagr_address',
+			'geo_tagr_lat'     => Meta::KEY_LAT,
+			'geo_tagr_lng'     => Meta::KEY_LNG,
+			'geo_tagr_place'   => Meta::KEY_PLACE,
+			'geo_tagr_address' => Meta::KEY_ADDRESS,
 		);
 
 		$numeric_limits = array(

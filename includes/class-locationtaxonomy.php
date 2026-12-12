@@ -64,7 +64,7 @@ class LocationTaxonomy {
 			)
 		);
 
-		foreach ( array( '_geo_tagr_lat', '_geo_tagr_lng' ) as $key ) {
+		foreach ( array( Meta::KEY_LAT, Meta::KEY_LNG ) as $key ) {
 			register_term_meta(
 				self::TAXONOMY,
 				$key,
@@ -76,7 +76,7 @@ class LocationTaxonomy {
 			);
 		}
 
-		foreach ( array( '_geo_tagr_place', '_geo_tagr_address' ) as $key ) {
+		foreach ( array( Meta::KEY_PLACE, Meta::KEY_ADDRESS ) as $key ) {
 			register_term_meta(
 				self::TAXONOMY,
 				$key,
@@ -164,10 +164,10 @@ class LocationTaxonomy {
 			}
 		}
 
-		update_term_meta( $term->term_id, '_geo_tagr_lat', $meta['lat'] );
-		update_term_meta( $term->term_id, '_geo_tagr_lng', $meta['lng'] );
-		update_term_meta( $term->term_id, '_geo_tagr_place', $meta['place'] );
-		update_term_meta( $term->term_id, '_geo_tagr_address', $meta['address'] );
+		update_term_meta( $term->term_id, Meta::KEY_LAT, $meta['lat'] );
+		update_term_meta( $term->term_id, Meta::KEY_LNG, $meta['lng'] );
+		update_term_meta( $term->term_id, Meta::KEY_PLACE, $meta['place'] );
+		update_term_meta( $term->term_id, Meta::KEY_ADDRESS, $meta['address'] );
 
 		wp_set_object_terms( $post_id, $term->term_id, self::TAXONOMY );
 

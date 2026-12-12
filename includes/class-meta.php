@@ -19,6 +19,26 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Meta {
 
 	/**
+	 * Latitude post meta key (number).
+	 */
+	public const KEY_LAT = '_geo_tagr_lat';
+
+	/**
+	 * Longitude post meta key (number).
+	 */
+	public const KEY_LNG = '_geo_tagr_lng';
+
+	/**
+	 * Place name post meta key (string).
+	 */
+	public const KEY_PLACE = '_geo_tagr_place';
+
+	/**
+	 * Formatted address post meta key (string).
+	 */
+	public const KEY_ADDRESS = '_geo_tagr_address';
+
+	/**
 	 * Decimal places kept in `rounded` mode for REST readers who cannot edit the post (≈110 m).
 	 */
 	public const PUBLIC_PRECISION = 3;
@@ -35,12 +55,12 @@ class Meta {
 	 *
 	 * @var string[]
 	 */
-	private const GATED_COORDINATES = array( '_geo_tagr_lat', '_geo_tagr_lng' );
+	private const GATED_COORDINATES = array( self::KEY_LAT, self::KEY_LNG );
 
 	/**
 	 * Address key that is redacted for readers who cannot edit the post in every mode but `exact`.
 	 */
-	private const GATED_ADDRESS = '_geo_tagr_address';
+	private const GATED_ADDRESS = self::KEY_ADDRESS;
 
 	/**
 	 * Meta key definitions: REST type, plus the absolute bound for a number
@@ -50,23 +70,32 @@ class Meta {
 	 * @var array<string, array{type: string, sanitize?: string, max?: int}>
 	 */
 	private const KEYS = array(
-		'_geo_tagr_lat'     => array(
+		self::KEY_LAT     => array(
 			'type' => 'number',
 			'max'  => 90,
 		),
-		'_geo_tagr_lng'     => array(
+		self::KEY_LNG     => array(
 			'type' => 'number',
 			'max'  => 180,
 		),
-		'_geo_tagr_place'   => array(
+		self::KEY_PLACE   => array(
 			'type'     => 'string',
 			'sanitize' => 'sanitize_text_field',
 		),
-		'_geo_tagr_address' => array(
+		self::KEY_ADDRESS => array(
 			'type'     => 'string',
 			'sanitize' => 'sanitize_text_field',
 		),
 	);
+
+	/**
+	 * The four location meta keys, in the order lat, lng, place, address.
+	 *
+	 * @return string[]
+	 */
+	public static function keys(): array {
+		return array( self::KEY_LAT, self::KEY_LNG, self::KEY_PLACE, self::KEY_ADDRESS );
+	}
 
 	/**
 	 * Register all four post meta keys, and the REST read gate for each
@@ -195,10 +224,10 @@ class Meta {
 	 *   Null when the post has no geo data at all.
 	 */
 	public static function get( int $post_id ): ?array {
-		$lat     = get_post_meta( $post_id, '_geo_tagr_lat', true );
-		$lng     = get_post_meta( $post_id, '_geo_tagr_lng', true );
-		$place   = get_post_meta( $post_id, '_geo_tagr_place', true );
-		$address = get_post_meta( $post_id, '_geo_tagr_address', true );
+		$lat     = get_post_meta( $post_id, self::KEY_LAT, true );
+		$lng     = get_post_meta( $post_id, self::KEY_LNG, true );
+		$place   = get_post_meta( $post_id, self::KEY_PLACE, true );
+		$address = get_post_meta( $post_id, self::KEY_ADDRESS, true );
 
 		if ( '' === $lat && '' === $lng && '' === $place && '' === $address ) {
 			return null;

@@ -88,7 +88,7 @@ class GeoTagger {
 		// (e.g. QuickPostr's REST endpoint), including deletes (a REST write of
 		// null removes the key). Uses shutdown so all four keys are guaranteed
 		// to be saved before the sync runs.
-		$geo_keys = array( '_geo_tagr_lat', '_geo_tagr_lng', '_geo_tagr_place', '_geo_tagr_address' );
+		$geo_keys = Meta::keys();
 		$pending  = array();
 
 		$queue = static function ( $meta_id, $post_id, $meta_key ) use ( $geo_keys, &$pending ): void {

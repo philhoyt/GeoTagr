@@ -9,6 +9,7 @@ import { speak } from '@wordpress/a11y';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { geocodeForward, geocodeReverse } from '../geocoding';
+import { LAT_KEY, LNG_KEY, PLACE_KEY, ADDRESS_KEY } from '../meta-keys';
 
 // Fix Leaflet's broken default icon path when bundled with webpack.
 delete L.Icon.Default.prototype._getIconUrl;
@@ -22,11 +23,6 @@ L.Icon.Default.mergeOptions({
 	shadowUrl: new URL('leaflet/dist/images/marker-shadow.png', import.meta.url)
 		.href,
 });
-
-const LAT_KEY = '_geo_tagr_lat';
-const LNG_KEY = '_geo_tagr_lng';
-const PLACE_KEY = '_geo_tagr_place';
-const ADDRESS_KEY = '_geo_tagr_address';
 
 /** Stored precision: 5 decimals ≈ 1 m, more than the taxonomy's 4 needs. */
 const COORD_PRECISION = 1e5;

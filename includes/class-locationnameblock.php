@@ -65,7 +65,7 @@ class LocationNameBlock {
 	 */
 	public function render( array $attributes, string $content, \WP_Block $block ): string {
 		$post_id = isset( $block->context['postId'] ) ? (int) $block->context['postId'] : get_the_ID();
-		$place   = (string) get_post_meta( (int) $post_id, '_geo_tagr_place', true );
+		$place   = (string) get_post_meta( (int) $post_id, Meta::KEY_PLACE, true );
 
 		if ( '' === $place ) {
 			return '';

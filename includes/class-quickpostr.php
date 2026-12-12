@@ -177,10 +177,10 @@ class QuickPostr {
 		}
 
 		$meta = array(
-			'_geo_tagr_lat'     => isset( $value['lat'] ) ? (float) $value['lat'] : null,
-			'_geo_tagr_lng'     => isset( $value['lng'] ) ? (float) $value['lng'] : null,
-			'_geo_tagr_place'   => isset( $value['place'] ) ? sanitize_text_field( (string) $value['place'] ) : null,
-			'_geo_tagr_address' => isset( $value['address'] ) ? sanitize_text_field( (string) $value['address'] ) : null,
+			Meta::KEY_LAT     => isset( $value['lat'] ) ? (float) $value['lat'] : null,
+			Meta::KEY_LNG     => isset( $value['lng'] ) ? (float) $value['lng'] : null,
+			Meta::KEY_PLACE   => isset( $value['place'] ) ? sanitize_text_field( (string) $value['place'] ) : null,
+			Meta::KEY_ADDRESS => isset( $value['address'] ) ? sanitize_text_field( (string) $value['address'] ) : null,
 		);
 
 		$written = false;
