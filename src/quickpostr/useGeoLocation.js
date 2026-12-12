@@ -1,6 +1,76 @@
 import { useState } from '@wordpress/element';
 import { NOMINATIM_BASE } from '../nominatim';
 
+/** getCurrentPosition() options: give up after 10 s, accept a fix up to a minute old. */
+const POSITION_OPTIONS = { timeout: 10000, maximumAge: 60000 };
+
+/**
+ * Ask the browser for the device position.
+ *
+ * @return {Promise<GeolocationPosition>} Rejects with the GeolocationPositionError.
+ */
+function getPosition() {
+	return new Promise((resolve, reject) => {
+		navigator.geolocation.getCurrentPosition(
+			resolve,
+			reject,
+			POSITION_OPTIONS
+		);
+	});
+}
+
+/**
+ * Reverse geocode through GeoTagr's server-side Google proxy.
+ *
+ * @param {number} lat       Latitude.
+ * @param {number} lng       Longitude.
+ * @param {Object} geocoding GeoTagr\QuickPostr::config(): proxyUrl, nonce.
+ * @return {Promise<{lat: number, lng: number, place: string, address: string}>} The location.
+ */
+async function reverseViaProxy(lat, lng, geocoding) {
+	const url = new URL(geocoding.proxyUrl);
+	url.searchParams.set('type', 'reverse');
+	url.searchParams.set('lat', lat);
+	url.searchParams.set('lng', lng);
+
+	const res = await fetch(url.toString(), {
+		headers: { 'X-WP-Nonce': geocoding.nonce ?? '' },
+	});
+	const data = await res.json();
+
+	return {
+		lat,
+		lng,
+		place: data?.name || '',
+		address: data?.address || '',
+	};
+}
+
+/**
+ * Reverse geocode with Nominatim, taking the first address segment as the
+ * place when Nominatim has no name for the spot.
+ *
+ * @param {number} lat Latitude.
+ * @param {number} lng Longitude.
+ * @return {Promise<{lat: number, lng: number, place: string, address: string}>} The location.
+ */
+async function reverseViaNominatim(lat, lng) {
+	const qs = new URLSearchParams({ lat, lon: lng, format: 'json' });
+	const res = await fetch(`${NOMINATIM_BASE}/reverse?${qs}`);
+	const data = await res.json();
+
+	const place =
+		data.name ||
+		(data.display_name ? data.display_name.split(',')[0].trim() : '');
+
+	return {
+		lat,
+		lng,
+		place,
+		address: data.display_name || '',
+	};
+}
+
 /**
  * Hook wrapping the browser Geolocation API + provider-aware reverse geocode.
  *
@@ -24,52 +94,14 @@ export default function useGeoLocation(geocoding) {
 		setLoading(true);
 
 		try {
-			const position = await new Promise((resolve, reject) => {
-				navigator.geolocation.getCurrentPosition(resolve, reject, {
-					timeout: 10000,
-					maximumAge: 60000,
-				});
-			});
-
-			const { latitude: lat, longitude: lng } = position.coords;
+			const { latitude: lat, longitude: lng } = (await getPosition())
+				.coords;
 			const provider = geocoding?.provider ?? 'nominatim';
 
-			if (provider === 'google' && geocoding?.proxyUrl) {
-				const url = new URL(geocoding.proxyUrl);
-				url.searchParams.set('type', 'reverse');
-				url.searchParams.set('lat', lat);
-				url.searchParams.set('lng', lng);
-
-				const res = await fetch(url.toString(), {
-					headers: { 'X-WP-Nonce': geocoding.nonce ?? '' },
-				});
-				const data = await res.json();
-
-				return {
-					lat,
-					lng,
-					place: data?.name || '',
-					address: data?.address || '',
-				};
-			}
-
-			// Nominatim (default, also used as Mapbox fallback).
-			const qs = new URLSearchParams({ lat, lon: lng, format: 'json' });
-			const res = await fetch(`${NOMINATIM_BASE}/reverse?${qs}`);
-			const data = await res.json();
-
-			const place =
-				data.name ||
-				(data.display_name
-					? data.display_name.split(',')[0].trim()
-					: '');
-
-			return {
-				lat,
-				lng,
-				place,
-				address: data.display_name || '',
-			};
+			// Nominatim is the default and also the Mapbox fallback.
+			return provider === 'google' && geocoding?.proxyUrl
+				? await reverseViaProxy(lat, lng, geocoding)
+				: await reverseViaNominatim(lat, lng);
 		} finally {
 			setLoading(false);
 		}
