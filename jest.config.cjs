@@ -2,12 +2,19 @@
  * Jest configuration.
  *
  * `@wordpress/scripts` 36 moved test-unit-js to Vitest and stopped shipping
- * Jest defaults. This keeps the existing Jest suite on the published
- * WordPress preset, per the scripts package's vitest-migration guide
- * ("Keep an existing Jest suite").
+ * Jest defaults, and `@wordpress/jest-preset-default` is retired and marked
+ * deprecated on npm. The settings this suite needs from that preset are
+ * inlined here instead: a jsdom environment, the *.test.js match, stylesheet imports mapped to an
+ * empty module, and the WordPress Babel preset through babel-jest.
  */
 module.exports = {
-	preset: '@wordpress/jest-preset-default',
+	testEnvironment: 'jsdom',
+	// Unit tests only: Playwright owns tests/e2e/*.spec.js.
+	testMatch: [ '**/?(*.)test.[jt]s?(x)' ],
+	testPathIgnorePatterns: [ '/node_modules/', '<rootDir>/vendor/' ],
+	moduleNameMapper: {
+		'\\.(scss|css)$': '<rootDir>/tests/js/style-mock.js',
+	},
 	transform: {
 		'\\.[jt]sx?$': [
 			'babel-jest',

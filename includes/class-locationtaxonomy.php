@@ -120,17 +120,26 @@ class LocationTaxonomy {
 	 * the term assignment is removed but the term itself is preserved for
 	 * other posts that may share it.
 	 *
+	 * Only published posts get a term: a public taxonomy lists its terms
+	 * over REST and on archives, so a draft, pending, scheduled or private
+	 * post's location must not create, rename or describe one. Such posts
+	 * are detached here and synced by `sync_on_status_change()` once they
+	 * are published.
+	 *
+	 * @since 0.12.0 Skips posts that are not published; names a term after
+	 *               its slug, not the street address, when there is no place.
+	 *
 	 * @param int                                                                          $post_id Post ID.
 	 * @param array{lat: float|null, lng: float|null, place: string, address: string}|null $meta    Saved meta, or null when cleared.
 	 */
 	public function sync( int $post_id, ?array $meta ): void {
-		if ( null === $meta || null === $meta['lat'] || null === $meta['lng'] ) {
+		if ( null === $meta || null === $meta['lat'] || null === $meta['lng'] || 'publish' !== get_post_status( $post_id ) ) {
 			wp_remove_object_terms( $post_id, wp_get_object_terms( $post_id, self::TAXONOMY, array( 'fields' => 'ids' ) ), self::TAXONOMY );
 			return;
 		}
 
 		$slug = self::slug_for( $meta['lat'], $meta['lng'] );
-		$name = ! empty( $meta['place'] ) ? $meta['place'] : ( ! empty( $meta['address'] ) ? $meta['address'] : $slug );
+		$name = ! empty( $meta['place'] ) ? $meta['place'] : $slug;
 		$term = get_term_by( 'slug', $slug, self::TAXONOMY );
 
 		if ( ! $term instanceof \WP_Term ) {
@@ -179,6 +188,102 @@ class LocationTaxonomy {
 		 * @param \WP_Term $term    The assigned location term.
 		 */
 		do_action( 'geo_tagr_location_term_assigned', $post_id, $term );
+	}
+
+	/**
+	 * Re-sync a post's term when it is published or unpublished.
+	 *
+	 * Hooked to `transition_post_status`. Only crossings of the `publish`
+	 * boundary matter; edits within one status are synced on save.
+	 *
+	 * @since 0.12.0
+	 *
+	 * @param string   $new_status New post status.
+	 * @param string   $old_status Previous post status.
+	 * @param \WP_Post $post       Post object.
+	 */
+	public function sync_on_status_change( string $new_status, string $old_status, \WP_Post $post ): void {
+		if ( ( 'publish' === $new_status ) === ( 'publish' === $old_status ) ) {
+			return;
+		}
+
+		if ( ! is_object_in_taxonomy( $post->post_type, self::TAXONOMY ) ) {
+			return;
+		}
+
+		$this->sync( $post->ID, Meta::get( $post->ID ) );
+	}
+
+	/**
+	 * Whether the current user may see location terms no published post uses.
+	 *
+	 * @return bool
+	 */
+	private static function can_see_unpublished(): bool {
+		return current_user_can( 'edit_posts' );
+	}
+
+	/**
+	 * Hide terms with no published posts from the REST collection.
+	 *
+	 * Hooked to `rest_geo_tagr_location_query`. A term's count only includes
+	 * published posts, so `hide_empty` drops terms that exist only because
+	 * of unpublished posts (including ones created before 0.12.0).
+	 *
+	 * @since 0.12.0
+	 *
+	 * @param array $args Term query arguments.
+	 * @return array
+	 */
+	public function filter_rest_query( array $args ): array {
+		if ( ! self::can_see_unpublished() ) {
+			$args['hide_empty'] = true;
+		}
+
+		return $args;
+	}
+
+	/**
+	 * Refuse a single REST term that no published post uses.
+	 *
+	 * Hooked to `rest_prepare_geo_tagr_location`.
+	 *
+	 * @since 0.12.0
+	 *
+	 * @param \WP_REST_Response $response Prepared response.
+	 * @param \WP_Term          $term     Term object.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public function filter_rest_prepare( \WP_REST_Response $response, \WP_Term $term ): \WP_REST_Response|\WP_Error {
+		if ( $term->count > 0 || self::can_see_unpublished() ) {
+			return $response;
+		}
+
+		return new \WP_Error( 'rest_term_invalid', __( 'Term does not exist.', 'geotagr' ), array( 'status' => 404 ) );
+	}
+
+	/**
+	 * Serve a 404 for a term archive that no published post uses.
+	 *
+	 * Hooked to `template_redirect`. Core renders an empty term archive,
+	 * title and all, rather than a 404.
+	 *
+	 * @since 0.12.0
+	 */
+	public function maybe_404_empty_archive(): void {
+		if ( ! is_tax( self::TAXONOMY ) || self::can_see_unpublished() ) {
+			return;
+		}
+
+		$term = get_queried_object();
+		if ( $term instanceof \WP_Term && $term->count > 0 ) {
+			return;
+		}
+
+		global $wp_query;
+		$wp_query->set_404();
+		status_header( 404 );
+		nocache_headers();
 	}
 
 	/**

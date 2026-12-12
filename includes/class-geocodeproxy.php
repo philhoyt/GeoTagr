@@ -34,6 +34,20 @@ class GeocodeProxy {
 	private const CACHE_PREFIX = 'geotagr_geo_';
 
 	/**
+	 * Geocoding API `status` values that mean the request failed.
+	 *
+	 * `ZERO_RESULTS` is absent on purpose: it is a valid, empty answer.
+	 */
+	private const GOOGLE_ERROR_STATUSES = array( 'REQUEST_DENIED', 'OVER_QUERY_LIMIT', 'INVALID_REQUEST', 'UNKNOWN_ERROR' );
+
+	/**
+	 * Response header marking a result built from only one of two upstream calls.
+	 *
+	 * Such a result is returned but never cached.
+	 */
+	private const PARTIAL_HEADER = 'X-GeoTagr-Partial';
+
+	/**
 	 * Whether the current user may call the proxy.
 	 *
 	 * Anyone who can edit posts, or the posts of any post type GeoTagr is
@@ -201,7 +215,7 @@ class GeocodeProxy {
 		 * @param int $ttl Cache lifetime in seconds.
 		 */
 		$ttl = (int) apply_filters( 'geo_tagr_geocode_cache_ttl', DAY_IN_SECONDS );
-		if ( $ttl > 0 ) {
+		if ( $ttl > 0 && ! isset( $result->get_headers()[ self::PARTIAL_HEADER ] ) ) {
 			set_transient( $cache_key, $data, $ttl );
 		}
 		$result->set_data( $data );
@@ -240,6 +254,44 @@ class GeocodeProxy {
 		 * @param array $args Arguments passed to wp_remote_get()/wp_remote_post().
 		 */
 		return apply_filters( 'geo_tagr_geocode_request_args', array_merge( $defaults, $args ) );
+	}
+
+	/**
+	 * Decode an upstream Google response, or turn a failed one into an error.
+	 *
+	 * Places API (New) reports failures as a non-2xx status with an `error`
+	 * object; the Geocoding API answers 200 with a failing `status` value.
+	 * Both become a 502 so the client sees a failure and nothing is cached.
+	 *
+	 * @param array|\WP_Error $response Result of wp_remote_get()/wp_remote_post().
+	 * @return array|\WP_Error Decoded body, or the failure.
+	 */
+	private function decode_upstream( array|\WP_Error $response ): array|\WP_Error {
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
+		$code   = (int) wp_remote_retrieve_response_code( $response );
+		$data   = (array) json_decode( wp_remote_retrieve_body( $response ), true );
+		$status = (string) ( $data['error']['status'] ?? $data['status'] ?? '' );
+		$failed = $code < 200 || $code >= 300 || isset( $data['error'] ) || in_array( $status, self::GOOGLE_ERROR_STATUSES, true );
+
+		if ( ! $failed ) {
+			return $data;
+		}
+
+		return new \WP_Error(
+			'geotagr_upstream_error',
+			sprintf(
+				/* translators: %s: provider status, e.g. REQUEST_DENIED or HTTP 403. */
+				__( 'The geocoding provider returned an error (%s). Check the API key and its restrictions.', 'geotagr' ),
+				'' !== $status ? $status : 'HTTP ' . $code
+			),
+			array(
+				'status'          => 502,
+				'upstream_status' => '' !== $status ? $status : $code,
+			)
+		);
 	}
 
 	/**
@@ -282,18 +334,18 @@ class GeocodeProxy {
 			)
 		);
 
-		if ( is_wp_error( $response ) ) {
-			return $response;
+		$data = $this->decode_upstream( $response );
+		if ( is_wp_error( $data ) ) {
+			return $data;
 		}
 
-		$data = (array) json_decode( wp_remote_retrieve_body( $response ), true );
-		$raw  = (array) ( $data['places'] ?? array() );
+		$raw = (array) ( $data['places'] ?? array() );
 
 		if ( empty( $raw ) ) {
 			return new \WP_REST_Response(
 				array(
 					'results'       => array(),
-					'google_status' => isset( $data['error']['message'] ) ? (string) $data['error']['message'] : 'ZERO_RESULTS',
+					'google_status' => 'ZERO_RESULTS',
 				),
 				200
 			);
@@ -367,14 +419,22 @@ class GeocodeProxy {
 			$this->request_args( array() )
 		);
 
-		if ( is_wp_error( $nearby ) && is_wp_error( $geocode ) ) {
-			return $geocode;
+		$nearby_data  = $this->decode_upstream( $nearby );
+		$geocode_data = $this->decode_upstream( $geocode );
+
+		if ( is_wp_error( $nearby_data ) && is_wp_error( $geocode_data ) ) {
+			return $geocode_data;
 		}
 
-		$nearby_data  = is_wp_error( $nearby ) ? array() : (array) json_decode( wp_remote_retrieve_body( $nearby ), true );
-		$geocode_data = is_wp_error( $geocode ) ? array() : (array) json_decode( wp_remote_retrieve_body( $geocode ), true );
+		$partial = is_wp_error( $nearby_data ) || is_wp_error( $geocode_data );
+		if ( is_wp_error( $nearby_data ) ) {
+			$nearby_data = array();
+		}
+		if ( is_wp_error( $geocode_data ) ) {
+			$geocode_data = array();
+		}
 
-		return new \WP_REST_Response(
+		$result = new \WP_REST_Response(
 			array(
 				'lat'     => $lat,
 				'lng'     => $lng,
@@ -383,5 +443,11 @@ class GeocodeProxy {
 			),
 			200
 		);
+
+		if ( $partial ) {
+			$result->header( self::PARTIAL_HEADER, '1' );
+		}
+
+		return $result;
 	}
 }

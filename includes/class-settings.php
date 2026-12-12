@@ -332,7 +332,7 @@ class Settings {
 			esc_html__( 'Make the location taxonomy public', 'geotagr' )
 		);
 		echo '<p class="description">' . esc_html__( 'Exposes geo_tagr_location in the admin UI, nav menus, front-end queries, and the REST API. Useful if you want to build location archives or use the taxonomy in your theme.', 'geotagr' ) . '</p>';
-		echo '<p class="description">' . esc_html__( 'Note: public terms expose coordinates to about 11 m through the term slug, and a term is named after the full street address when the post has no place name. The visibility setting below does not cover terms.', 'geotagr' ) . '</p>';
+		echo '<p class="description">' . esc_html__( 'Note: public terms expose the coordinates of published posts to about 11 m through the term slug. Terms are only created for published posts and are named after the place, or the slug when there is no place name; a term named after a street address by an earlier version keeps that name until one of its posts is saved again. The visibility setting below does not cover terms.', 'geotagr' ) . '</p>';
 	}
 
 	/**
@@ -410,7 +410,7 @@ class Settings {
 		echo '</div>';
 		?>
 		<p class="description" id="geotagr-api-key-description">
-			<?php esc_html_e( 'Required when using Google or Mapbox. Stored in plain text; a Mapbox token is also sent to the browser for editors. Restrict the key by HTTP referrer to your site domain.', 'geotagr' ); ?>
+			<?php esc_html_e( 'Required when using Google or Mapbox. Stored in plain text; a Mapbox token is also sent to the browser for editors. Restrict a Google key to your server\'s IP address; restrict a Mapbox token to your site\'s URL.', 'geotagr' ); ?>
 		</p>
 
 		<div id="geotagr-key-instructions-google" class="geotagr-key-instructions" hidden>
@@ -441,7 +441,8 @@ class Settings {
 				);
 				?>
 				</li>
-				<li><?php esc_html_e( 'Restrict the key to HTTP referrers and add your site\'s domain.', 'geotagr' ); ?></li>
+				<li><?php esc_html_e( 'Under Application restrictions, choose IP addresses and add your web server\'s outbound IP address. GeoTagr calls Google from the server, so an HTTP referrer restriction would block every request.', 'geotagr' ); ?></li>
+				<li><?php esc_html_e( 'Under API restrictions, choose Restrict key and select only Places API (New) and Geocoding API.', 'geotagr' ); ?></li>
 			</ol>
 		</div>
 

@@ -30,6 +30,7 @@ class GeoTagger {
 		$metabox             = new Metabox();
 		$location_name_block = new LocationNameBlock();
 		$quickpostr          = new QuickPostr();
+		$privacy             = new Privacy( $location );
 
 		// Bundled translations: the plugin is distributed from GitHub, so there
 		// are no wordpress.org language packs for core to load just-in-time.
@@ -42,6 +43,8 @@ class GeoTagger {
 		);
 
 		add_action( 'admin_init', array( Settings::class, 'add_privacy_policy_content' ) );
+		add_filter( 'wp_privacy_personal_data_exporters', array( $privacy, 'register_exporter' ) );
+		add_filter( 'wp_privacy_personal_data_erasers', array( $privacy, 'register_eraser' ) );
 		add_action( 'admin_menu', array( $settings, 'register' ) );
 		add_action( 'admin_enqueue_scripts', array( $settings, 'enqueue_assets' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( GEOTAGR_PLUGIN_FILE ), array( Settings::class, 'add_action_links' ) );
@@ -60,6 +63,10 @@ class GeoTagger {
 			}
 		);
 		add_action( 'geo_tagr_meta_saved', array( $location, 'sync' ), 10, 2 );
+		add_action( 'transition_post_status', array( $location, 'sync_on_status_change' ), 10, 3 );
+		add_filter( 'rest_' . LocationTaxonomy::TAXONOMY . '_query', array( $location, 'filter_rest_query' ) );
+		add_filter( 'rest_prepare_' . LocationTaxonomy::TAXONOMY, array( $location, 'filter_rest_prepare' ), 10, 2 );
+		add_action( 'template_redirect', array( $location, 'maybe_404_empty_archive' ) );
 
 		// Toggling the public taxonomy changes rewrite rules; flush once, after registration.
 		add_action( 'add_option_geotagr_settings', array( Settings::class, 'schedule_flush_on_change' ), 10, 2 );

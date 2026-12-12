@@ -294,31 +294,33 @@ function GeoTagrPanel() {
 				</Button>
 			</div>
 
-			<TextControl
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-				label={__('Latitude', 'geotagr')}
-				value={displayCoord(numLat)}
-				onChange={onCoordChange(LAT_KEY)}
-				type="number"
-				step="any"
-			/>
-			<TextControl
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-				label={__('Longitude', 'geotagr')}
-				value={displayCoord(numLng)}
-				onChange={onCoordChange(LNG_KEY)}
-				type="number"
-				step="any"
-			/>
-			<TextControl
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-				label={__('Place name', 'geotagr')}
-				value={place}
-				onChange={(v) => updateMeta({ [PLACE_KEY]: v })}
-			/>
+			<div className="geo-tagr-fields">
+				<TextControl
+					__next40pxDefaultSize
+					__nextHasNoMarginBottom
+					label={__('Latitude', 'geotagr')}
+					value={displayCoord(numLat)}
+					onChange={onCoordChange(LAT_KEY)}
+					type="number"
+					step="any"
+				/>
+				<TextControl
+					__next40pxDefaultSize
+					__nextHasNoMarginBottom
+					label={__('Longitude', 'geotagr')}
+					value={displayCoord(numLng)}
+					onChange={onCoordChange(LNG_KEY)}
+					type="number"
+					step="any"
+				/>
+				<TextControl
+					__next40pxDefaultSize
+					__nextHasNoMarginBottom
+					label={__('Place name', 'geotagr')}
+					value={place}
+					onChange={(v) => updateMeta({ [PLACE_KEY]: v })}
+				/>
+			</div>
 
 			<div
 				ref={mapContainerRef}
