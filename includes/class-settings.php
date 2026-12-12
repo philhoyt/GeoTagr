@@ -62,6 +62,20 @@ class Settings {
 	private string $hook_suffix = '';
 
 	/**
+	 * Markup allowed in the key instructions: external_link() anchors.
+	 *
+	 * @var array<string, array<string, array<never, never>>>
+	 */
+	private const EXTERNAL_LINK_KSES = array(
+		'a'    => array(
+			'href'   => array(),
+			'target' => array(),
+			'rel'    => array(),
+		),
+		'span' => array( 'class' => array() ),
+	);
+
+	/**
 	 * Register the admin page and settings fields.
 	 */
 	public function register(): void {
@@ -379,14 +393,7 @@ class Settings {
 		);
 
 		printf( '<select id="geotagr-rest-visibility" name="%s[rest_location_visibility]" aria-describedby="geotagr-rest-visibility-description">', esc_attr( self::OPTION ) );
-		foreach ( $options as $value => $label ) {
-			printf(
-				'<option value="%s"%s>%s</option>',
-				esc_attr( $value ),
-				selected( $saved, $value, false ),
-				esc_html( $label )
-			);
-		}
+		self::render_options( $options, (string) $saved );
 		echo '</select>';
 		echo '<p class="description" id="geotagr-rest-visibility-description">' . esc_html__( 'What visitors and other sites without an editor login receive for latitude, longitude, and address through the REST API. Logged-in users who can edit posts always receive stored values. The place name is always public and can be a precise business or building name.', 'geotagr' ) . '</p>';
 	}
@@ -403,14 +410,7 @@ class Settings {
 		);
 
 		printf( '<select id="geotagr-provider" name="%s[geocoding_provider]">', esc_attr( self::OPTION ) );
-		foreach ( $options as $value => $label ) {
-			printf(
-				'<option value="%s"%s>%s</option>',
-				esc_attr( $value ),
-				selected( $saved, $value, false ),
-				esc_html( $label )
-			);
-		}
+		self::render_options( $options, (string) $saved );
 		echo '</select>';
 		echo '<p class="description">' . esc_html__( 'Google and Mapbox provide better coverage and POI name lookup but require an API key.', 'geotagr' ) . '</p>';
 	}
@@ -420,14 +420,6 @@ class Settings {
 	 */
 	public function render_api_key_field(): void {
 		$saved = self::get( 'geocoding_api_key' );
-		$kses  = array(
-			'a'    => array(
-				'href'   => array(),
-				'target' => array(),
-				'rel'    => array(),
-			),
-			'span' => array( 'class' => array() ),
-		);
 		echo '<div class="geotagr-api-key-field">';
 		printf(
 			'<input type="password" id="geotagr-api-key" name="%s[geocoding_api_key]" value="%s" class="regular-text" autocomplete="off" spellcheck="false" aria-describedby="geotagr-api-key-description">',
@@ -445,6 +437,16 @@ class Settings {
 			<?php esc_html_e( 'Required when using Google or Mapbox. Stored in plain text; a Mapbox token is also sent to the browser for editors. Restrict a Google key to your server\'s IP address; restrict a Mapbox token to your site\'s URL.', 'geotagr' ); ?>
 		</p>
 
+		<?php
+		self::render_google_key_instructions();
+		self::render_mapbox_key_instructions();
+	}
+
+	/**
+	 * Render the steps for creating a Google Maps API key, hidden until Google is selected.
+	 */
+	private static function render_google_key_instructions(): void {
+		?>
 		<div id="geotagr-key-instructions-google" class="geotagr-key-instructions" hidden>
 			<strong><?php esc_html_e( 'Getting a Google Maps API key:', 'geotagr' ); ?></strong>
 			<ol>
@@ -456,7 +458,7 @@ class Settings {
 						__( 'Go to the %s and create or select a project.', 'geotagr' ),
 						self::external_link( 'https://console.cloud.google.com/', __( 'Google Cloud Console', 'geotagr' ) )
 					),
-					$kses
+					self::EXTERNAL_LINK_KSES
 				);
 				?>
 				</li>
@@ -469,7 +471,7 @@ class Settings {
 						__( 'Create a key under %s.', 'geotagr' ),
 						self::external_link( 'https://console.cloud.google.com/apis/credentials', __( 'APIs & Services › Credentials', 'geotagr' ) )
 					),
-					$kses
+					self::EXTERNAL_LINK_KSES
 				);
 				?>
 				</li>
@@ -478,6 +480,14 @@ class Settings {
 			</ol>
 		</div>
 
+		<?php
+	}
+
+	/**
+	 * Render the steps for creating a Mapbox access token, hidden until Mapbox is selected.
+	 */
+	private static function render_mapbox_key_instructions(): void {
+		?>
 		<div id="geotagr-key-instructions-mapbox" class="geotagr-key-instructions" hidden>
 			<strong><?php esc_html_e( 'Getting a Mapbox access token:', 'geotagr' ); ?></strong>
 			<ol>
@@ -489,7 +499,7 @@ class Settings {
 						__( 'Sign up or log in at %s.', 'geotagr' ),
 						self::external_link( 'https://account.mapbox.com/', 'mapbox.com' )
 					),
-					$kses
+					self::EXTERNAL_LINK_KSES
 				);
 				?>
 				</li>
@@ -501,7 +511,7 @@ class Settings {
 						__( 'Go to %s and click "Create a token".', 'geotagr' ),
 						self::external_link( 'https://account.mapbox.com/access-tokens/', __( 'Access Tokens', 'geotagr' ) )
 					),
-					$kses
+					self::EXTERNAL_LINK_KSES
 				);
 				?>
 				</li>
@@ -510,6 +520,23 @@ class Settings {
 			</ol>
 		</div>
 		<?php
+	}
+
+	/**
+	 * Print <option> elements for a select, marking the saved value selected.
+	 *
+	 * @param array<string, string> $options Option value => translated label.
+	 * @param string                $saved   Saved value.
+	 */
+	private static function render_options( array $options, string $saved ): void {
+		foreach ( $options as $value => $label ) {
+			printf(
+				'<option value="%s"%s>%s</option>',
+				esc_attr( $value ),
+				selected( $saved, $value, false ),
+				esc_html( $label )
+			);
+		}
 	}
 
 	/**
