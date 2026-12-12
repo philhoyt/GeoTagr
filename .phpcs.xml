@@ -18,4 +18,6 @@
 	<exclude-pattern>build/*</exclude-pattern>
 	<exclude-pattern>lib/*</exclude-pattern>
 	<exclude-pattern>*.asset.php</exclude-pattern>
+	<!-- The desktop app's git worktrees: other checkouts. -->
+	<exclude-pattern>.claude/*</exclude-pattern>
 </ruleset>
