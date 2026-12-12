@@ -60,6 +60,10 @@ class GeoTagger {
 			}
 		);
 		add_action( 'geo_tagr_meta_saved', array( $location, 'sync' ), 10, 2 );
+		add_action( 'transition_post_status', array( $location, 'sync_on_status_change' ), 10, 3 );
+		add_filter( 'rest_' . LocationTaxonomy::TAXONOMY . '_query', array( $location, 'filter_rest_query' ) );
+		add_filter( 'rest_prepare_' . LocationTaxonomy::TAXONOMY, array( $location, 'filter_rest_prepare' ), 10, 2 );
+		add_action( 'template_redirect', array( $location, 'maybe_404_empty_archive' ) );
 
 		// Toggling the public taxonomy changes rewrite rules; flush once, after registration.
 		add_action( 'add_option_geotagr_settings', array( Settings::class, 'schedule_flush_on_change' ), 10, 2 );

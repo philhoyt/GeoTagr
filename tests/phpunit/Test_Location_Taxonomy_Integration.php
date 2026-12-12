@@ -121,8 +121,8 @@ class Test_Location_Taxonomy_Integration extends WP_UnitTestCase {
 	/**
 	 * Pins what a public taxonomy exposes over REST: no term meta, but the
 	 * slug (coordinates to 4 decimals) and the term name, which falls back to
-	 * the full address when the post has no place name. Documented, out of
-	 * scope for the meta gate; fails loudly if the surface widens.
+	 * the slug, never the street address, when the post has no place name.
+	 * Fails loudly if the surface widens.
 	 */
 	public function test_public_taxonomy_rest_exposure_is_pinned(): void {
 		if ( taxonomy_exists( LocationTaxonomy::TAXONOMY ) ) {
@@ -153,7 +153,8 @@ class Test_Location_Taxonomy_Integration extends WP_UnitTestCase {
 		$this->assertCount( 1, $terms );
 
 		$this->assertSame( LocationTaxonomy::slug_for( self::LAT, self::LNG ), $terms[0]['slug'] );
-		$this->assertSame( '591 Negley Ave, Turtle Creek, PA', $terms[0]['name'] );
+		$this->assertSame( LocationTaxonomy::slug_for( self::LAT, self::LNG ), $terms[0]['name'] );
+		$this->assertStringNotContainsString( 'Negley', wp_json_encode( $terms[0] ) );
 		// Core always emits a meta key; it must be empty because register_term_meta has no show_in_rest.
 		$this->assertSame( array(), (array) ( $terms[0]['meta'] ?? array() ), 'Term meta must not be exposed.' );
 		$this->assertStringNotContainsString( '_geo_tagr_lat', wp_json_encode( $terms[0] ) );
@@ -170,5 +171,170 @@ class Test_Location_Taxonomy_Integration extends WP_UnitTestCase {
 		$post_id = self::factory()->post->create();
 
 		$this->assertNull( LocationTaxonomy::get_term_for_post( $post_id ) );
+	}
+
+	/**
+	 * Register the taxonomy as public with a fresh REST server.
+	 *
+	 * @return LocationTaxonomy
+	 */
+	private function register_public(): LocationTaxonomy {
+		if ( taxonomy_exists( LocationTaxonomy::TAXONOMY ) ) {
+			unregister_taxonomy( LocationTaxonomy::TAXONOMY );
+		}
+		$location = new LocationTaxonomy();
+		$location->register( true );
+
+		global $wp_rest_server;
+		$wp_rest_server = new WP_REST_Server();
+		do_action( 'rest_api_init', $wp_rest_server );
+
+		return $location;
+	}
+
+	/**
+	 * Restore the private taxonomy registration.
+	 */
+	private function restore_private(): void {
+		global $wp_rest_server;
+		$wp_rest_server = null;
+		unregister_taxonomy( LocationTaxonomy::TAXONOMY );
+		( new LocationTaxonomy() )->register( false );
+	}
+
+	/**
+	 * Statuses that must never create or describe a location term.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public static function data_unpublished_statuses(): array {
+		return array(
+			'draft'   => array( 'draft' ),
+			'pending' => array( 'pending' ),
+			'private' => array( 'private' ),
+			'future'  => array( 'future' ),
+		);
+	}
+
+	/**
+	 * Unpublished posts get no term and leave no term behind.
+	 *
+	 * @dataProvider data_unpublished_statuses
+	 *
+	 * @param string $status Post status.
+	 */
+	public function test_sync_skips_unpublished_posts( string $status ): void {
+		$args = array( 'post_status' => $status );
+		if ( 'future' === $status ) {
+			$args['post_date'] = gmdate( 'Y-m-d H:i:s', time() + DAY_IN_SECONDS );
+		}
+		$post_id = self::factory()->post->create( $args );
+
+		( new LocationTaxonomy() )->sync( $post_id, $this->make_meta() );
+
+		$this->assertNull( LocationTaxonomy::get_term_for_post( $post_id ) );
+		$this->assertFalse( get_term_by( 'slug', LocationTaxonomy::slug_for( self::LAT, self::LNG ), LocationTaxonomy::TAXONOMY ) );
+	}
+
+	/**
+	 * A draft's save does not rename or re-describe a term a published post uses.
+	 */
+	public function test_draft_does_not_rewrite_shared_term(): void {
+		$location  = new LocationTaxonomy();
+		$published = self::factory()->post->create();
+		$draft     = self::factory()->post->create( array( 'post_status' => 'draft' ) );
+
+		$location->sync( $published, $this->make_meta() );
+		$location->sync(
+			$draft,
+			array(
+				'lat'     => self::LAT,
+				'lng'     => self::LNG,
+				'place'   => 'Secret Draft Place',
+				'address' => '1 Hidden Rd',
+			)
+		);
+
+		$term = LocationTaxonomy::get_term_for_post( $published );
+		$this->assertSame( 'Cleveland, OH', $term->name );
+		$this->assertSame( 'Cleveland, OH', get_term_meta( $term->term_id, '_geo_tagr_place', true ) );
+		$this->assertNull( LocationTaxonomy::get_term_for_post( $draft ) );
+	}
+
+	/**
+	 * Publishing assigns the term; unpublishing removes it.
+	 */
+	public function test_status_transitions_resync_the_term(): void {
+		$post_id = self::factory()->post->create( array( 'post_status' => 'draft' ) );
+		update_post_meta( $post_id, '_geo_tagr_lat', self::LAT );
+		update_post_meta( $post_id, '_geo_tagr_lng', self::LNG );
+		update_post_meta( $post_id, '_geo_tagr_place', 'Cleveland, OH' );
+		$this->assertNull( LocationTaxonomy::get_term_for_post( $post_id ) );
+
+		wp_publish_post( $post_id );
+		$this->assertInstanceOf( \WP_Term::class, LocationTaxonomy::get_term_for_post( $post_id ) );
+
+		wp_update_post(
+			array(
+				'ID'          => $post_id,
+				'post_status' => 'private',
+			)
+		);
+		$this->assertNull( LocationTaxonomy::get_term_for_post( $post_id ) );
+	}
+
+	/**
+	 * Over REST, anonymous callers never see a term only unpublished posts use
+	 * (e.g. one created by an earlier version); editors still do.
+	 */
+	public function test_rest_hides_terms_without_published_posts(): void {
+		$this->register_public();
+
+		$published = self::factory()->post->create();
+		( new LocationTaxonomy() )->sync( $published, $this->make_meta() );
+
+		// A legacy term attached directly to a draft, as versions before 0.12.0 did.
+		$draft  = self::factory()->post->create( array( 'post_status' => 'draft' ) );
+		$legacy = wp_insert_term( '1 Hidden Rd', LocationTaxonomy::TAXONOMY, array( 'slug' => '10000n-20000e' ) );
+		wp_set_object_terms( $draft, $legacy['term_id'], LocationTaxonomy::TAXONOMY );
+
+		$route = '/wp/v2/' . LocationTaxonomy::TAXONOMY;
+
+		wp_set_current_user( 0 );
+		$list = rest_do_request( new WP_REST_Request( 'GET', $route ) );
+		$this->assertSame( 200, $list->get_status() );
+		$this->assertSame( array( 'Cleveland, OH' ), wp_list_pluck( $list->get_data(), 'name' ) );
+		$this->assertStringNotContainsString( 'Hidden', wp_json_encode( $list->get_data() ) );
+
+		$single = rest_do_request( new WP_REST_Request( 'GET', $route . '/' . $legacy['term_id'] ) );
+		$this->assertSame( 404, $single->get_status() );
+		$this->assertStringNotContainsString( 'Hidden', wp_json_encode( $single->get_data() ) );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$editor_list = rest_do_request( new WP_REST_Request( 'GET', $route ) );
+		$this->assertCount( 2, $editor_list->get_data() );
+		$this->assertSame( 200, rest_do_request( new WP_REST_Request( 'GET', $route . '/' . $legacy['term_id'] ) )->get_status() );
+
+		$this->restore_private();
+	}
+
+	/**
+	 * The front-end archive of a term no published post uses is a 404.
+	 */
+	public function test_empty_term_archive_is_404_for_visitors(): void {
+		$location = $this->register_public();
+
+		$draft  = self::factory()->post->create( array( 'post_status' => 'draft' ) );
+		$legacy = wp_insert_term( '1 Hidden Rd', LocationTaxonomy::TAXONOMY, array( 'slug' => '10000n-20000e' ) );
+		wp_set_object_terms( $draft, $legacy['term_id'], LocationTaxonomy::TAXONOMY );
+
+		wp_set_current_user( 0 );
+		$this->go_to( add_query_arg( LocationTaxonomy::TAXONOMY, '10000n-20000e', home_url( '/' ) ) );
+		$this->assertTrue( is_tax( LocationTaxonomy::TAXONOMY ) );
+
+		$location->maybe_404_empty_archive();
+		$this->assertTrue( is_404() );
+
+		$this->restore_private();
 	}
 }

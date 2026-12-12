@@ -332,7 +332,7 @@ class Settings {
 			esc_html__( 'Make the location taxonomy public', 'geotagr' )
 		);
 		echo '<p class="description">' . esc_html__( 'Exposes geo_tagr_location in the admin UI, nav menus, front-end queries, and the REST API. Useful if you want to build location archives or use the taxonomy in your theme.', 'geotagr' ) . '</p>';
-		echo '<p class="description">' . esc_html__( 'Note: public terms expose coordinates to about 11 m through the term slug, and a term is named after the full street address when the post has no place name. The visibility setting below does not cover terms.', 'geotagr' ) . '</p>';
+		echo '<p class="description">' . esc_html__( 'Note: public terms expose the coordinates of published posts to about 11 m through the term slug. Terms are only created for published posts and are named after the place, or the slug when there is no place name; a term named after a street address by an earlier version keeps that name until one of its posts is saved again. The visibility setting below does not cover terms.', 'geotagr' ) . '</p>';
 	}
 
 	/**
