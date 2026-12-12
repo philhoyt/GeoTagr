@@ -16,9 +16,14 @@ function initProviderInstructions() {
 		return;
 	}
 
+	const googleRows = document.querySelectorAll('.geotagr-google-only');
+
 	function update() {
 		panels.forEach((el) => {
 			el.hidden = true;
+		});
+		googleRows.forEach((row) => {
+			row.hidden = select.value !== 'google';
 		});
 		const target = document.getElementById(
 			`geotagr-key-instructions-${select.value}`

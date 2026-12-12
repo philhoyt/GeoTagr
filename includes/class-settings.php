@@ -58,7 +58,7 @@ class Settings {
 	/**
 	 * Defaults used when the option has never been saved.
 	 *
-	 * @var array{allowed_post_types: string[], taxonomy_public: bool, rest_location_visibility: string, geocoding_provider: string, geocoding_api_key: string}
+	 * @var array{allowed_post_types: string[], taxonomy_public: bool, rest_location_visibility: string, geocoding_provider: string, geocoding_api_key: string, google_maps_key: string, google_map_id: string}
 	 */
 	private const DEFAULTS = array(
 		'allowed_post_types'       => array( 'post' ),
@@ -66,6 +66,8 @@ class Settings {
 		'rest_location_visibility' => 'private',
 		'geocoding_provider'       => 'nominatim',
 		'geocoding_api_key'        => '',
+		'google_maps_key'          => '',
+		'google_map_id'            => '',
 	);
 
 	/**
@@ -100,7 +102,8 @@ class Settings {
 		$content .= '<li>' . esc_html__( 'OpenStreetMap Nominatim (the default, run by the OpenStreetMap Foundation, openstreetmap.org): called directly from the editor\'s browser, so it receives the search text or coordinates, the editor\'s IP address, browser details and the address of the page making the request.', 'geotagr' ) . '</li>';
 		$content .= '<li>' . esc_html__( 'Google Maps Platform (google.com): called from this site\'s server, not the browser, so Google receives the search text or coordinates and this site\'s address, but not the editor\'s IP address. Results are kept in this site\'s cache for up to one day.', 'geotagr' ) . '</li>';
 		$content .= '</ul>';
-		$content .= '<p>' . esc_html__( 'If Google is selected but has no API key saved, OpenStreetMap Nominatim is used instead. The editor\'s map preview loads map tiles from OpenStreetMap, which receives the editor\'s IP address. These requests happen only while an editor is working on a post; visitors to the site do not send any data to these services.', 'geotagr' ) . '</p>';
+		$content .= '<p>' . esc_html__( 'If Google is selected but has no API key saved, OpenStreetMap Nominatim is used instead.', 'geotagr' ) . '</p>';
+		$content .= '<p>' . esc_html__( 'The editor\'s location map follows the provider. With OpenStreetMap Nominatim, the editor\'s browser loads map tiles from OpenStreetMap, which receives the editor\'s IP address. With Google, the editor\'s browser loads Google Maps directly from Google, so Google receives the editor\'s IP address, browser details and the parts of the map being viewed. These requests happen only while an editor is working on a post; visitors to the site do not send any data to these services.', 'geotagr' ) . '</p>';
 
 		wp_add_privacy_policy_content( __( 'GeoTagr', 'geotagr' ), wp_kses_post( $content ) );
 	}
@@ -245,7 +248,7 @@ class Settings {
 	 * Sanitize and validate the incoming settings array.
 	 *
 	 * @param mixed $input Raw POST input.
-	 * @return array{allowed_post_types: string[], taxonomy_public: bool, rest_location_visibility: string, geocoding_provider: string, geocoding_api_key: string}
+	 * @return array{allowed_post_types: string[], taxonomy_public: bool, rest_location_visibility: string, geocoding_provider: string, geocoding_api_key: string, google_maps_key: string, google_map_id: string}
 	 */
 	public function sanitize( mixed $input ): array {
 		$input = is_array( $input ) ? $input : array();
@@ -269,12 +272,19 @@ class Settings {
 
 		$geocoding_api_key = sanitize_text_field( $input['geocoding_api_key'] ?? '' );
 
+		// The browser Maps key is public by design (restricted by referrer).
+		$google_maps_key = sanitize_text_field( $input['google_maps_key'] ?? '' );
+		// Map IDs are letters, digits, underscores and hyphens.
+		$google_map_id = (string) preg_replace( '/[^A-Za-z0-9_-]/', '', sanitize_text_field( $input['google_map_id'] ?? '' ) );
+
 		return array(
 			'allowed_post_types'       => $allowed_types,
 			'taxonomy_public'          => $taxonomy_public,
 			'rest_location_visibility' => $rest_location_visibility,
 			'geocoding_provider'       => $geocoding_provider,
 			'geocoding_api_key'        => $geocoding_api_key,
+			'google_maps_key'          => $google_maps_key,
+			'google_map_id'            => $google_map_id,
 		);
 	}
 }
