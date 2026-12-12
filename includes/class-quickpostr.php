@@ -78,22 +78,7 @@ class QuickPostr {
 			return;
 		}
 
-		$asset_file = GEOTAGR_PLUGIN_DIR . 'build/quickpostr.asset.php';
-
-		if ( ! file_exists( $asset_file ) ) {
-			return;
-		}
-
-		$asset = require $asset_file;
-
-		wp_register_script(
-			self::SCRIPT_HANDLE,
-			GEOTAGR_PLUGIN_URL . 'build/quickpostr.js',
-			array_merge( array( self::REGISTRY_HANDLE ), $asset['dependencies'] ),
-			$asset['version'],
-			true
-		);
-		wp_set_script_translations( self::SCRIPT_HANDLE, 'geotagr', GEOTAGR_PLUGIN_DIR . 'languages' );
+		Assets::register_script( self::SCRIPT_HANDLE, 'quickpostr', array( self::REGISTRY_HANDLE ) );
 	}
 
 	/**

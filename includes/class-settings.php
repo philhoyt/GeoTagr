@@ -168,24 +168,12 @@ class Settings {
 			return;
 		}
 
-		$asset_file = GEOTAGR_PLUGIN_DIR . 'build/settings.asset.php';
-
-		if ( ! file_exists( $asset_file ) ) {
+		$asset = Assets::register_script( 'geo-tagr-settings', 'settings' );
+		if ( null === $asset ) {
 			return;
 		}
 
-		$asset = require $asset_file;
-
-		wp_enqueue_script(
-			'geo-tagr-settings',
-			GEOTAGR_PLUGIN_URL . 'build/settings.js',
-			$asset['dependencies'],
-			$asset['version'],
-			true
-		);
-
-		wp_set_script_translations( 'geo-tagr-settings', 'geotagr', GEOTAGR_PLUGIN_DIR . 'languages' );
-
+		wp_enqueue_script( 'geo-tagr-settings' );
 		wp_enqueue_style(
 			'geo-tagr-settings',
 			GEOTAGR_PLUGIN_URL . 'build/settings.css',

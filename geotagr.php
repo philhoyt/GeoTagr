@@ -44,6 +44,7 @@ if ( method_exists( $geotagr_vcs_api, 'enableReleaseAssets' ) ) {
 	$geotagr_vcs_api->enableReleaseAssets( '/\.zip$/i', $geotagr_vcs_api::REQUIRE_RELEASE_ASSETS );
 }
 
+require_once GEOTAGR_PLUGIN_DIR . 'includes/class-assets.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-locationnameblock.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-meta.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-settings.php';
