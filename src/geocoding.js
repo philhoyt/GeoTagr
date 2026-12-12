@@ -147,7 +147,66 @@ function googleReverse(lat, lng) {
 	return googleProxy({ type: 'reverse', lat, lng });
 }
 
+// ─── Multi-result search ─────────────────────────────────────────────────────
+
+/** Results returned by geocodeSearch(); the proxy asks Google for the same. */
+const SEARCH_LIMIT = 5;
+
+/**
+ * Reject a non-2xx response; otherwise parse its JSON body.
+ *
+ * @param {Response} r Fetch response.
+ * @return {Promise<Object|Array>} Parsed body.
+ */
+function jsonOrReject(r) {
+	if (!r.ok) {
+		return Promise.reject(new Error(r.statusText || String(r.status)));
+	}
+	return r.json();
+}
+
+function nominatimSearch(query) {
+	const url = `${NOMINATIM_SEARCH}&limit=${SEARCH_LIMIT}&q=${encodeURIComponent(query)}`;
+	return fetch(url)
+		.then(jsonOrReject)
+		.then((results) => {
+			if (!Array.isArray(results)) {
+				throw new Error('Unexpected Nominatim response');
+			}
+			return results.map((r) => ({
+				lat: parseFloat(r.lat),
+				lng: parseFloat(r.lon),
+				name: r.name || (r.display_name ?? '').split(',')[0].trim(),
+				address: r.display_name ?? '',
+			}));
+		});
+}
+
+function googleSearch(query) {
+	// The proxy answers an array of matches, or an object such as
+	// { results: [], google_status: 'ZERO_RESULTS' } when nothing matched.
+	return googleProxy({ type: 'forward', query }).then((result) =>
+		Array.isArray(result) ? result.slice(0, SEARCH_LIMIT) : []
+	);
+}
+
 // ─── Public API ───────────────────────────────────────────────────────────────
+
+/**
+ * Search for places matching a query.
+ *
+ * Makes exactly one HTTP request, so callers that pace requests (the
+ * Nominatim usage policy allows one per second) pace every request.
+ *
+ * @param {string} query Address or place name.
+ * @return {Promise<Array<{lat: number, lng: number, name: string, address: string}>>} Up to five results; empty when nothing matched. Rejects on a network or provider error.
+ */
+export function geocodeSearch(query) {
+	const normalised = query.replace(/\s{2,}/g, ' ').trim();
+	return config().provider === 'google'
+		? googleSearch(normalised)
+		: nominatimSearch(normalised);
+}
 
 /**
  * Forward geocode a query string.
