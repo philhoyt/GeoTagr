@@ -22,6 +22,13 @@ class Test_GeocodeProxy_Integration extends WP_UnitTestCase {
 	private array $http_calls = array();
 
 	/**
+	 * Canned responses keyed by URL fragment, overriding the defaults.
+	 *
+	 * @var array<string, array{code: int, body: array}>
+	 */
+	private array $overrides = array();
+
+	/**
 	 * Boot a fresh REST server and mock upstream HTTP.
 	 */
 	public function set_up(): void {
@@ -32,6 +39,7 @@ class Test_GeocodeProxy_Integration extends WP_UnitTestCase {
 		do_action( 'rest_api_init', $wp_rest_server );
 
 		$this->http_calls = array();
+		$this->overrides  = array();
 		add_filter( 'pre_http_request', array( $this, 'mock_http' ), 10, 3 );
 	}
 
@@ -59,6 +67,15 @@ class Test_GeocodeProxy_Integration extends WP_UnitTestCase {
 			'url'  => $url,
 			'args' => $args,
 		);
+
+		foreach ( $this->overrides as $fragment => $canned ) {
+			if ( str_contains( $url, $fragment ) ) {
+				return array(
+					'response' => array( 'code' => $canned['code'] ),
+					'body'     => wp_json_encode( $canned['body'] ),
+				);
+			}
+		}
 
 		if ( str_contains( $url, 'places:searchText' ) ) {
 			$body = array(
@@ -284,5 +301,173 @@ class Test_GeocodeProxy_Integration extends WP_UnitTestCase {
 		);
 
 		$this->assertSame( 'http_request_failed', $response->get_data()['code'] );
+	}
+
+	/**
+	 * Forward: a Places API (New) error is a 502 and is not cached.
+	 */
+	public function test_forward_upstream_error_is_502_and_not_cached(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->use_google();
+		$this->overrides['places:searchText'] = array(
+			'code' => 403,
+			'body' => array(
+				'error' => array(
+					'code'    => 403,
+					'message' => 'API key not valid.',
+					'status'  => 'PERMISSION_DENIED',
+				),
+			),
+		);
+		$params                               = array(
+			'type'  => 'forward',
+			'query' => 'Denied Place',
+		);
+
+		$response = $this->get( $params );
+
+		$this->assertSame( 502, $response->get_status() );
+		$this->assertSame( 'geotagr_upstream_error', $response->get_data()['code'] );
+		$this->assertSame( 'PERMISSION_DENIED', $response->get_data()['data']['upstream_status'] );
+
+		// Fixing the key takes effect at once: the error was not cached.
+		$this->overrides = array();
+		$fixed           = $this->get( $params );
+		$this->assertSame( 200, $fixed->get_status() );
+		$this->assertSame( 'West Side Market', $fixed->get_data()[0]['name'] );
+		$this->assertCount( 2, $this->http_calls );
+	}
+
+	/**
+	 * Forward: an empty 200 answer is a valid ZERO_RESULTS, not an error.
+	 */
+	public function test_forward_zero_results_is_200(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->use_google();
+		$this->overrides['places:searchText'] = array(
+			'code' => 200,
+			'body' => array(),
+		);
+
+		$response = $this->get(
+			array(
+				'type'  => 'forward',
+				'query' => 'Nowhere at all',
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'ZERO_RESULTS', $response->get_data()['google_status'] );
+		$this->assertSame( array(), $response->get_data()['results'] );
+	}
+
+	/**
+	 * Reverse: Geocoding API error statuses on both calls are a 502, never cached.
+	 *
+	 * @dataProvider data_geocoding_error_statuses
+	 *
+	 * @param string $status Geocoding API status value.
+	 */
+	public function test_reverse_error_status_is_502_and_not_cached( string $status ): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->use_google();
+		$this->overrides['places:searchNearby'] = array(
+			'code' => 403,
+			'body' => array( 'error' => array( 'status' => 'PERMISSION_DENIED' ) ),
+		);
+		$this->overrides['geocode/json']        = array(
+			'code' => 200,
+			'body' => array(
+				'status'        => $status,
+				'error_message' => 'Denied.',
+				'results'       => array(),
+			),
+		);
+		$params                                 = array(
+			'type' => 'reverse',
+			'lat'  => 10.0,
+			'lng'  => 20.0,
+		);
+
+		$response = $this->get( $params );
+
+		$this->assertSame( 502, $response->get_status() );
+		$this->assertSame( 'geotagr_upstream_error', $response->get_data()['code'] );
+		$this->assertSame( $status, $response->get_data()['data']['upstream_status'] );
+
+		$this->overrides = array();
+		$this->assertSame( 'Reverse Address', $this->get( $params )->get_data()['address'] );
+	}
+
+	/**
+	 * Geocoding API statuses that mean failure.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public static function data_geocoding_error_statuses(): array {
+		return array(
+			'REQUEST_DENIED'   => array( 'REQUEST_DENIED' ),
+			'OVER_QUERY_LIMIT' => array( 'OVER_QUERY_LIMIT' ),
+			'INVALID_REQUEST'  => array( 'INVALID_REQUEST' ),
+			'UNKNOWN_ERROR'    => array( 'UNKNOWN_ERROR' ),
+		);
+	}
+
+	/**
+	 * Reverse: ZERO_RESULTS from Geocoding is a valid empty address.
+	 */
+	public function test_reverse_zero_results_is_200(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->use_google();
+		$this->overrides['places:searchNearby'] = array(
+			'code' => 200,
+			'body' => array(),
+		);
+		$this->overrides['geocode/json']        = array(
+			'code' => 200,
+			'body' => array(
+				'status'  => 'ZERO_RESULTS',
+				'results' => array(),
+			),
+		);
+
+		$response = $this->get(
+			array(
+				'type' => 'reverse',
+				'lat'  => 0.5,
+				'lng'  => 0.5,
+			)
+		);
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( '', $response->get_data()['address'] );
+		$this->assertArrayNotHasKey( 'X-GeoTagr-Partial', $response->get_headers() );
+	}
+
+	/**
+	 * Reverse: one failed call still returns the other half, uncached.
+	 */
+	public function test_reverse_partial_failure_is_returned_but_not_cached(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->use_google();
+		$this->overrides['places:searchNearby'] = array(
+			'code' => 429,
+			'body' => array( 'error' => array( 'status' => 'RESOURCE_EXHAUSTED' ) ),
+		);
+		$params                                 = array(
+			'type' => 'reverse',
+			'lat'  => 3.0,
+			'lng'  => 4.0,
+		);
+
+		$response = $this->get( $params );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( '', $response->get_data()['name'] );
+		$this->assertSame( 'Reverse Address', $response->get_data()['address'] );
+
+		$this->overrides = array();
+		$this->assertSame( 'Nearby POI', $this->get( $params )->get_data()['name'] );
+		$this->assertCount( 4, $this->http_calls );
 	}
 }
