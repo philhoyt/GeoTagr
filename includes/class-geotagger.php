@@ -30,6 +30,7 @@ class GeoTagger {
 		$metabox             = new Metabox();
 		$location_name_block = new LocationNameBlock();
 		$quickpostr          = new QuickPostr();
+		$privacy             = new Privacy( $location );
 
 		// Bundled translations: the plugin is distributed from GitHub, so there
 		// are no wordpress.org language packs for core to load just-in-time.
@@ -42,6 +43,8 @@ class GeoTagger {
 		);
 
 		add_action( 'admin_init', array( Settings::class, 'add_privacy_policy_content' ) );
+		add_filter( 'wp_privacy_personal_data_exporters', array( $privacy, 'register_exporter' ) );
+		add_filter( 'wp_privacy_personal_data_erasers', array( $privacy, 'register_eraser' ) );
 		add_action( 'admin_menu', array( $settings, 'register' ) );
 		add_action( 'admin_enqueue_scripts', array( $settings, 'enqueue_assets' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( GEOTAGR_PLUGIN_FILE ), array( Settings::class, 'add_action_links' ) );

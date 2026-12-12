@@ -52,6 +52,7 @@ require_once GEOTAGR_PLUGIN_DIR . 'includes/class-locationtaxonomy.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-metabox.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-blockeditor.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-quickpostr.php';
+require_once GEOTAGR_PLUGIN_DIR . 'includes/class-privacy.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-geotagger.php';
 
 /**
