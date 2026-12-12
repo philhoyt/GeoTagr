@@ -1,4 +1,11 @@
-.geo-tagr-panel .components-base-control {
+/*
+ * Spacing comes from plugin-owned wrappers: @wordpress/components class
+ * names (.components-*) are not a stable styling API.
+ */
+.geo-tagr-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
 	margin-bottom: 8px;
 }
 
@@ -6,7 +13,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
-	margin: 4px 0 12px;
+	margin: 12px 0;
 }
 
 .geo-tagr-map {
