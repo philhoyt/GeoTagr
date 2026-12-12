@@ -11,6 +11,70 @@ import { NOMINATIM_BASE } from '../nominatim';
  */
 const MIN_INTERVAL_MS = 1000;
 
+/** Results asked of Nominatim; the proxy asks Google for the same five. */
+const RESULT_LIMIT = '5';
+
+/**
+ * Forward geocode through GeoTagr's server-side Google proxy.
+ *
+ * @param {string}                      query    Search text.
+ * @param {?{lat: number, lng: number}} bias     Optional position to bias results towards.
+ * @param {string}                      proxyUrl Proxy route URL.
+ * @param {string}                      nonce    REST nonce.
+ * @return {Promise<Array<{lat: number, lng: number, place: string, address: string}>>} Results; none for an error body.
+ */
+async function searchViaProxy(query, bias, proxyUrl, nonce) {
+	const url = new URL(proxyUrl);
+	url.searchParams.set('type', 'forward');
+	url.searchParams.set('query', query);
+	if (bias?.lat !== undefined && bias?.lng !== undefined) {
+		url.searchParams.set('lat', bias.lat);
+		url.searchParams.set('lng', bias.lng);
+	}
+
+	const res = await fetch(url.toString(), {
+		headers: { 'X-WP-Nonce': nonce },
+	});
+	const data = await res.json();
+	let items = [];
+	if (Array.isArray(data)) {
+		items = data;
+	} else if (data?.lat !== undefined) {
+		items = [data];
+	}
+
+	return items.map((r) => ({
+		lat: r.lat,
+		lng: r.lng,
+		place: r.name || '',
+		address: r.address || '',
+	}));
+}
+
+/**
+ * Forward geocode with Nominatim, taking the first address segment as the
+ * place when a result has no name.
+ *
+ * @param {string} query Search text.
+ * @return {Promise<Array<{lat: number, lng: number, place: string, address: string}>>} Results.
+ */
+async function searchNominatim(query) {
+	const qs = new URLSearchParams({
+		q: query,
+		format: 'json',
+		limit: RESULT_LIMIT,
+	});
+	const res = await fetch(`${NOMINATIM_BASE}/search?${qs}`);
+	const data = await res.json();
+
+	return data.map((r) => ({
+		lat: parseFloat(r.lat),
+		lng: parseFloat(r.lon),
+		place: r.name || r.display_name.split(',')[0].trim() || '',
+		address: r.display_name,
+	}));
+}
+
 /**
  * Provider-aware forward geocode hook.
  *
@@ -56,71 +120,25 @@ export default function useNominatimSearch(geocoding) {
 			setLoading(true);
 			setHasSearched(false);
 
-			timerRef.current = setTimeout(async () => {
+			const runSearch = async () => {
 				lastRequestRef.current = Date.now();
 
 				try {
-					if (provider === 'google' && proxyUrl) {
-						const url = new URL(proxyUrl);
-						url.searchParams.set('type', 'forward');
-						url.searchParams.set('query', query);
-						if (
-							bias?.lat !== undefined &&
-							bias?.lng !== undefined
-						) {
-							url.searchParams.set('lat', bias.lat);
-							url.searchParams.set('lng', bias.lng);
-						}
-
-						const res = await fetch(url.toString(), {
-							headers: { 'X-WP-Nonce': nonce },
-						});
-						const data = await res.json();
-						let items = [];
-						if (Array.isArray(data)) {
-							items = data;
-						} else if (data?.lat !== undefined) {
-							items = [data];
-						}
-
-						setResults(
-							items.map((r) => ({
-								lat: r.lat,
-								lng: r.lng,
-								place: r.name || '',
-								address: r.address || '',
-							}))
-						);
-					} else {
-						// Nominatim (default, also used as Mapbox fallback).
-						const qs = new URLSearchParams({
-							q: query,
-							format: 'json',
-							limit: '5',
-						});
-						const res = await fetch(
-							`${NOMINATIM_BASE}/search?${qs}`
-						);
-						const data = await res.json();
-						setResults(
-							data.map((r) => ({
-								lat: parseFloat(r.lat),
-								lng: parseFloat(r.lon),
-								place:
-									r.name ||
-									r.display_name.split(',')[0].trim() ||
-									'',
-								address: r.display_name,
-							}))
-						);
-					}
+					// Nominatim is the default and also the Mapbox fallback.
+					setResults(
+						provider === 'google' && proxyUrl
+							? await searchViaProxy(query, bias, proxyUrl, nonce)
+							: await searchNominatim(query)
+					);
 				} catch {
 					setResults([]);
 				} finally {
 					setLoading(false);
 					setHasSearched(true);
 				}
-			}, wait);
+			};
+
+			timerRef.current = setTimeout(runSearch, wait);
 		},
 		[provider, proxyUrl, nonce]
 	);
