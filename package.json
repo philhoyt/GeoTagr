@@ -48,7 +48,6 @@
     "@wordpress/eslint-plugin": "^28.1.0",
     "@wordpress/i18n": "^7.1.0",
     "@wordpress/icons": "^20.0.0",
-    "@wordpress/jest-preset-default": "^14.2.0",
     "@wordpress/plugins": "^8.1.0",
     "@wordpress/scripts": "^37.1.0",
     "@wordpress/stylelint-config": "^27.1.0",
