@@ -275,6 +275,43 @@ describe('GeoChip search', () => {
 		expect($('.qp-geo-search__results')).toBeNull();
 	});
 
+	it('credits OpenStreetMap under Nominatim results', async () => {
+		mockResults([
+			{ lat: '1', lon: '2', name: 'Cafe', display_name: 'Cafe, Main St' },
+		]);
+		render();
+		expect($('.qp-geo-search__attribution')).toBeNull();
+
+		type('cafe');
+		keyDown('.qp-geo-search__input', 'Enter');
+		await flush();
+
+		const link = $('.qp-geo-search__attribution a');
+		expect(link.href).toBe('https://www.openstreetmap.org/copyright');
+		expect(link.textContent).toBe('OpenStreetMap contributors');
+	});
+
+	it('shows no OpenStreetMap credit for Google results', async () => {
+		mockResults([
+			{ lat: 1, lng: 2, name: 'Cafe', address: 'Cafe, Main St' },
+		]);
+		render({
+			geocoding: {
+				provider: 'google',
+				proxyUrl: 'https://example.test/wp-json/geotagr/v1/geocode',
+				nonce: 'n',
+			},
+		});
+
+		type('cafe');
+		keyDown('.qp-geo-search__input', 'Enter');
+		await flush();
+
+		expect(global.fetch.mock.calls[0][0]).toContain('type=forward');
+		expect($('.qp-geo-search__result-btn')).not.toBeNull();
+		expect($('.qp-geo-search__attribution')).toBeNull();
+	});
+
 	it('reports no results and still offers the typed name', async () => {
 		mockResults([]);
 		const props = render({
