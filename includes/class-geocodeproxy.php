@@ -128,8 +128,8 @@ class GeocodeProxy {
 	 * @return \WP_REST_Response|\WP_Error
 	 */
 	public function handle( \WP_REST_Request $request ): \WP_REST_Response|\WP_Error {
-		$provider = Settings::get( 'geocoding_provider', 'nominatim' );
-		$api_key  = Settings::get( 'geocoding_api_key', '' );
+		$provider = Settings::get( 'geocoding_provider' );
+		$api_key  = Settings::get( 'geocoding_api_key' );
 
 		if ( 'google' !== $provider || empty( $api_key ) ) {
 			return new \WP_Error(

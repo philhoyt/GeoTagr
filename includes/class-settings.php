@@ -299,7 +299,7 @@ class Settings {
 	 * Render the post types checkboxes field.
 	 */
 	public function render_post_types_field(): void {
-		$saved = self::get( 'allowed_post_types', array( 'post' ) );
+		$saved = self::get( 'allowed_post_types' );
 		$types = get_post_types( array( 'public' => true ), 'objects' );
 		unset( $types['attachment'] );
 
@@ -324,7 +324,7 @@ class Settings {
 	 * Render the taxonomy visibility checkbox field.
 	 */
 	public function render_taxonomy_public_field(): void {
-		$checked = self::get( 'taxonomy_public', false );
+		$checked = self::get( 'taxonomy_public' );
 		printf(
 			'<label><input type="checkbox" name="%s[taxonomy_public]" value="1"%s> %s</label>',
 			esc_attr( self::OPTION ),
@@ -339,7 +339,7 @@ class Settings {
 	 * Render the REST visibility select field.
 	 */
 	public function render_rest_visibility_field(): void {
-		$saved   = self::get( 'rest_location_visibility', 'private' );
+		$saved   = self::get( 'rest_location_visibility' );
 		$options = array(
 			'private' => __( 'Private — editors only (default)', 'geotagr' ),
 			'rounded' => __( 'Rounded — coordinates to 3 decimals (about 110 m), no address', 'geotagr' ),
@@ -363,7 +363,7 @@ class Settings {
 	 * Render the geocoding provider select field.
 	 */
 	public function render_provider_field(): void {
-		$saved   = self::get( 'geocoding_provider', 'nominatim' );
+		$saved   = self::get( 'geocoding_provider' );
 		$options = array(
 			'nominatim' => __( 'Nominatim (OpenStreetMap, no key required)', 'geotagr' ),
 			'google'    => __( 'Google Maps Geocoding API', 'geotagr' ),
@@ -387,7 +387,7 @@ class Settings {
 	 * Render the API key text field with per-provider instructions.
 	 */
 	public function render_api_key_field(): void {
-		$saved = self::get( 'geocoding_api_key', '' );
+		$saved = self::get( 'geocoding_api_key' );
 		$kses  = array(
 			'a'    => array(
 				'href'   => array(),

@@ -52,14 +52,15 @@ class GeoTagger {
 
 		add_filter(
 			'geo_tagr_allowed_post_types',
-			static fn( array $types ): array => Settings::get( 'allowed_post_types', $types )
+			// phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- filter signature; the saved setting replaces the default list.
+			static fn( array $types ): array => Settings::get( 'allowed_post_types' )
 		);
 
 		add_action( 'init', array( $meta, 'register' ) );
 		add_action(
 			'init',
 			static function () use ( $location ): void {
-				$location->register( (bool) Settings::get( 'taxonomy_public', false ) );
+				$location->register( (bool) Settings::get( 'taxonomy_public' ) );
 			}
 		);
 		add_action( 'geo_tagr_meta_saved', array( $location, 'sync' ), 10, 2 );

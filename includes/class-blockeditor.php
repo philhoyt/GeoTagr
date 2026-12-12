@@ -56,8 +56,8 @@ class BlockEditor {
 		);
 		wp_set_script_translations( 'geo-tagr-classic', 'geotagr', GEOTAGR_PLUGIN_DIR . 'languages' );
 
-		$provider = Settings::get( 'geocoding_provider', 'nominatim' );
-		$api_key  = (string) Settings::get( 'geocoding_api_key', '' );
+		$provider = Settings::get( 'geocoding_provider' );
+		$api_key  = (string) Settings::get( 'geocoding_api_key' );
 		wp_add_inline_script(
 			'geo-tagr-classic',
 			'window.geoTagrData = ' . wp_json_encode(
@@ -110,8 +110,8 @@ class BlockEditor {
 			$asset['version']
 		);
 
-		$provider = Settings::get( 'geocoding_provider', 'nominatim' );
-		$api_key  = (string) Settings::get( 'geocoding_api_key', '' );
+		$provider = Settings::get( 'geocoding_provider' );
+		$api_key  = (string) Settings::get( 'geocoding_api_key' );
 		wp_add_inline_script(
 			'geo-tagr-panel',
 			'window.geoTagrData = ' . wp_json_encode(

@@ -213,8 +213,8 @@ class QuickPostr {
 	 * @return array{provider: string, proxyUrl: string, nonce: string}
 	 */
 	public static function config(): array {
-		$provider = (string) Settings::get( 'geocoding_provider', 'nominatim' );
-		$api_key  = (string) Settings::get( 'geocoding_api_key', '' );
+		$provider = (string) Settings::get( 'geocoding_provider' );
+		$api_key  = (string) Settings::get( 'geocoding_api_key' );
 
 		if ( 'google' !== $provider || '' === $api_key ) {
 			$provider = 'nominatim';

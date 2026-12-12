@@ -142,7 +142,7 @@ class Meta {
 			return $response;
 		}
 
-		$setting = (string) Settings::get( 'rest_location_visibility', 'private' );
+		$setting = (string) Settings::get( 'rest_location_visibility' );
 
 		foreach ( array_merge( self::GATED_COORDINATES, array( self::GATED_ADDRESS ) ) as $key ) {
 			if ( ! array_key_exists( $key, $data['meta'] ) ) {
