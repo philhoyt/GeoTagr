@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useId } from '@wordpress/element';
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
+import { speak } from '@wordpress/a11y';
 import useGeoLocation from './useGeoLocation';
 import useNominatimSearch from './useNominatimSearch';
 
@@ -51,6 +52,35 @@ export default function GeoChip({
 	const toggleRef = useRef(null);
 	const searchRef = useRef(null);
 	const panelId = useId();
+	const wasLoading = useRef(false);
+
+	// Announce the outcome once a search finishes. A live region that mounts
+	// together with its text is skipped by many screen readers, so speak()
+	// carries the announcement instead.
+	useEffect(() => {
+		if (loading) {
+			wasLoading.current = true;
+			return;
+		}
+		if (!wasLoading.current || !hasSearched) {
+			return;
+		}
+		wasLoading.current = false;
+		speak(
+			results.length > 0
+				? sprintf(
+						/* translators: %d: number of locations found. */
+						_n(
+							'%d location found.',
+							'%d locations found.',
+							results.length,
+							'geotagr'
+						),
+						results.length
+					)
+				: __('No results found.', 'geotagr')
+		);
+	}, [loading, hasSearched, results.length]);
 
 	// Move focus into the panel as it opens. Keyed on `isOpen` alone so typing
 	// a query never re-fires it.
@@ -86,6 +116,10 @@ export default function GeoChip({
 	}
 
 	async function handleDetect() {
+		// aria-disabled keeps the button focusable while busy; guard here.
+		if (detecting) {
+			return;
+		}
 		setError('');
 		try {
 			commit(await detect());
@@ -131,6 +165,9 @@ export default function GeoChip({
 	}
 
 	function runSearch() {
+		if (loading || !query.trim()) {
+			return;
+		}
 		const bias =
 			geoData?.lat !== null && geoData?.lat !== undefined
 				? { lat: geoData.lat, lng: geoData.lng }
@@ -222,7 +259,7 @@ export default function GeoChip({
 						type="button"
 						className="qp-chip__panel-action qp-geo-chip__detect"
 						onClick={handleDetect}
-						disabled={detecting}
+						aria-disabled={detecting}
 					>
 						{detecting
 							? __('Detecting…', 'geotagr')
@@ -251,17 +288,15 @@ export default function GeoChip({
 							type="button"
 							className="qp-geo-search__button"
 							onClick={runSearch}
-							disabled={!query.trim() || loading}
+							disabled={!query.trim()}
+							aria-disabled={loading}
 						>
 							{__('Search', 'geotagr')}
 						</button>
 					</div>
 
 					{loading && (
-						<p
-							className="qp-geo-search__loading"
-							aria-live="polite"
-						>
+						<p className="qp-geo-search__loading">
 							{__('Searching…', 'geotagr')}
 						</p>
 					)}
@@ -270,10 +305,7 @@ export default function GeoChip({
 						hasSearched &&
 						query.trim() &&
 						results.length === 0 && (
-							<p
-								className="qp-geo-search__no-results"
-								aria-live="polite"
-							>
+							<p className="qp-geo-search__no-results">
 								{__('No results found.', 'geotagr')}
 							</p>
 						)}
