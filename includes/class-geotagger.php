@@ -23,6 +23,7 @@ class GeoTagger {
 	 */
 	public function init(): void {
 		$settings            = new Settings();
+		$settings_page       = new SettingsPage();
 		$proxy               = new GeocodeProxy();
 		$meta                = new Meta();
 		$location            = new LocationTaxonomy();
@@ -46,8 +47,9 @@ class GeoTagger {
 		add_filter( 'wp_privacy_personal_data_exporters', array( $privacy, 'register_exporter' ) );
 		add_filter( 'wp_privacy_personal_data_erasers', array( $privacy, 'register_eraser' ) );
 		add_action( 'admin_menu', array( $settings, 'register' ) );
-		add_action( 'admin_enqueue_scripts', array( $settings, 'enqueue_assets' ) );
-		add_filter( 'plugin_action_links_' . plugin_basename( GEOTAGR_PLUGIN_FILE ), array( Settings::class, 'add_action_links' ) );
+		add_action( 'admin_menu', array( $settings_page, 'register' ) );
+		add_action( 'admin_enqueue_scripts', array( $settings_page, 'enqueue_assets' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( GEOTAGR_PLUGIN_FILE ), array( SettingsPage::class, 'add_action_links' ) );
 		add_action( 'rest_api_init', array( $proxy, 'register' ) );
 
 		add_filter(

@@ -8,6 +8,7 @@
 declare(strict_types=1);
 
 use GeoTagr\Settings;
+use GeoTagr\SettingsPage;
 
 /**
  * Tests for Settings::get() and Settings::sanitize().
@@ -149,7 +150,7 @@ class Test_Settings extends WP_UnitTestCase {
 		update_option( 'geotagr_settings', array( 'geocoding_api_key' => 'pk.secret' ) );
 
 		ob_start();
-		( new Settings() )->render_api_key_field();
+		( new SettingsPage() )->render_api_key_field();
 		$html = (string) ob_get_clean();
 
 		$this->assertStringContainsString( 'type="password"', $html );
