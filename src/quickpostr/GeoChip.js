@@ -5,6 +5,371 @@ import useGeoLocation from './useGeoLocation';
 import useNominatimSearch from './useNominatimSearch';
 
 /**
+ * GeolocationPositionError codes, as the Geolocation API defines them. Read
+ * here rather than from the global, which not every environment exposes.
+ */
+const GEOLOCATION_ERROR = {
+	PERMISSION_DENIED: 1,
+	POSITION_UNAVAILABLE: 2,
+	TIMEOUT: 3,
+};
+
+/**
+ * The message shown when detect() fails.
+ *
+ * @param {?{code?: number, message?: string}} err GeolocationPositionError, or Error('geolocation-unavailable').
+ * @return {string} Translated message pointing the user at search.
+ */
+function detectErrorMessage(err) {
+	switch (err?.code) {
+		case GEOLOCATION_ERROR.PERMISSION_DENIED:
+			return __(
+				'Location permission denied. Search for a place instead.',
+				'geotagr'
+			);
+		case GEOLOCATION_ERROR.POSITION_UNAVAILABLE:
+			return __(
+				'Location unavailable. Search for a place instead.',
+				'geotagr'
+			);
+		case GEOLOCATION_ERROR.TIMEOUT:
+			return __(
+				'Location request timed out. Search for a place instead.',
+				'geotagr'
+			);
+	}
+	if (err?.message === 'geolocation-unavailable') {
+		return __(
+			'Geolocation is not supported by your browser. Search for a place instead.',
+			'geotagr'
+		);
+	}
+	return __(
+		'Could not detect your location. Search for a place instead.',
+		'geotagr'
+	);
+}
+
+/**
+ * A search result's button text: the place and the first two address
+ * segments, or just the segments when the place repeats them.
+ *
+ * @param {{place: string, address: string}} result Search result.
+ * @return {string} Label.
+ */
+function resultLabel(result) {
+	const shortAddress = result.address.split(',').slice(0, 2).join(',').trim();
+	return result.place && result.place !== shortAddress
+		? `${result.place} — ${shortAddress}`
+		: shortAddress;
+}
+
+/**
+ * The chip's map-pin icon.
+ */
+function LocationIcon() {
+	return (
+		<svg
+			className="qp-chip__icon qp-chip__icon--svg"
+			aria-hidden="true"
+			xmlns="http://www.w3.org/2000/svg"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="2"
+		>
+			<path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" />
+			<circle cx="12" cy="9" r="2.5" />
+		</svg>
+	);
+}
+
+/**
+ * The list of search results, one button each.
+ *
+ * @param {Object}                                                                       props
+ * @param {Array<{lat: number, lng: number, place: string, address: string}>}            props.results Results; renders nothing when empty.
+ * @param {(result: {lat: number, lng: number, place: string, address: string}) => void} props.onPick  Attaches the picked result.
+ */
+function GeoSearchResults({ results, onPick }) {
+	if (results.length === 0) {
+		return null;
+	}
+	return (
+		<ul
+			className="qp-geo-search__results"
+			aria-label={__('Location suggestions', 'geotagr')}
+		>
+			{results.map((result, index) => (
+				<li key={index} className="qp-geo-search__result">
+					<button
+						type="button"
+						className="qp-geo-search__result-btn"
+						onClick={() => onPick(result)}
+					>
+						{resultLabel(result)}
+					</button>
+				</li>
+			))}
+		</ul>
+	);
+}
+
+/**
+ * The search input and its Search button.
+ *
+ * @param {Object}                         props
+ * @param {Object}                         props.searchRef Ref for the input, focused when the panel opens.
+ * @param {string}                         props.query     Input value.
+ * @param {boolean}                        props.canSearch Whether the trimmed query is non-empty.
+ * @param {boolean}                        props.loading   Whether a search is running.
+ * @param {(event: Event) => void}         props.onChange  Input change handler.
+ * @param {(event: KeyboardEvent) => void} props.onKeyDown Input keydown handler.
+ * @param {() => void}                     props.onSearch  Runs the search.
+ */
+function GeoSearchField({
+	searchRef,
+	query,
+	canSearch,
+	loading,
+	onChange,
+	onKeyDown,
+	onSearch,
+}) {
+	return (
+		<div className="qp-geo-search">
+			<input
+				ref={searchRef}
+				type="search"
+				className="qp-geo-search__input"
+				placeholder={__('Search for a place…', 'geotagr')}
+				value={query}
+				onChange={onChange}
+				onKeyDown={onKeyDown}
+				aria-label={__('Search location', 'geotagr')}
+				enterKeyHint="search"
+			/>
+			<button
+				type="button"
+				className="qp-geo-search__button"
+				onClick={onSearch}
+				disabled={!canSearch}
+				aria-disabled={loading}
+			>
+				{__('Search', 'geotagr')}
+			</button>
+		</div>
+	);
+}
+
+/**
+ * The always-visible part of the chip: the toggle, and a clear button once
+ * a location is attached.
+ *
+ * @param {Object}     props
+ * @param {Object}     props.geoData   { lat, lng, place, address, active }
+ * @param {Object}     props.toggleRef Ref for the toggle, which takes focus back.
+ * @param {string}     props.panelId   Id of the panel the toggle controls.
+ * @param {boolean}    props.isOpen    Whether the panel is open.
+ * @param {boolean}    props.busy      True while the composer is submitting.
+ * @param {() => void} props.onToggle  Opens or closes the panel.
+ * @param {() => void} props.onClear   Clears the location.
+ */
+function GeoChipHeader({
+	geoData,
+	toggleRef,
+	panelId,
+	isOpen,
+	busy,
+	onToggle,
+	onClear,
+}) {
+	const hasLocation =
+		geoData?.active && (geoData.lat !== null || !!geoData.place);
+	const label = hasLocation
+		? geoData.place || __('Location added', 'geotagr')
+		: __('Location', 'geotagr');
+
+	return (
+		<div className="qp-chip__header">
+			<button
+				type="button"
+				ref={toggleRef}
+				className={`qp-chip__toggle${
+					hasLocation ? ' qp-chip__toggle--set' : ''
+				}`}
+				onClick={onToggle}
+				disabled={busy}
+				aria-expanded={isOpen}
+				aria-controls={panelId}
+				aria-label={
+					hasLocation
+						? sprintf(
+								/* translators: %s: the attached place name. */
+								__('Location: %s. Change it.', 'geotagr'),
+								label
+							)
+						: __('Add location', 'geotagr')
+				}
+			>
+				<LocationIcon />
+				<span className="qp-chip__label">{label}</span>
+			</button>
+			{hasLocation && (
+				<button
+					type="button"
+					className="qp-chip__clear"
+					onClick={onClear}
+					disabled={busy}
+					aria-label={__('Remove location', 'geotagr')}
+				>
+					&#x2715;
+				</button>
+			)}
+		</div>
+	);
+}
+
+/**
+ * The open panel: detect, the error line, the search field and its results,
+ * and the "use typed name" button.
+ *
+ * @param {Object}                         props
+ * @param {string}                         props.panelId         Element id the toggle controls.
+ * @param {boolean}                        props.detecting       Whether detect() is running.
+ * @param {() => void}                     props.onDetect        Starts detection.
+ * @param {string}                         props.error           Error message, or ''.
+ * @param {Object}                         props.searchRef       Ref for the search field.
+ * @param {string}                         props.query           Search field value.
+ * @param {string}                         props.trimmedQuery    The value trimmed.
+ * @param {(event: Event) => void}         props.onSearchChange  Field change handler.
+ * @param {(event: KeyboardEvent) => void} props.onSearchKeyDown Field keydown handler.
+ * @param {() => void}                     props.onSearch        Runs the search.
+ * @param {Object}                         props.search          useNominatimSearch() state: results, loading, hasSearched.
+ * @param {(result: Object) => void}       props.onPick          Attaches a result.
+ * @param {() => void}                     props.onUseTypedName  Attaches the typed name.
+ */
+function GeoChipPanel({
+	panelId,
+	detecting,
+	onDetect,
+	error,
+	searchRef,
+	query,
+	trimmedQuery,
+	onSearchChange,
+	onSearchKeyDown,
+	onSearch,
+	search,
+	onPick,
+	onUseTypedName,
+}) {
+	const { results, loading, hasSearched } = search;
+	const hasResults = results.length > 0;
+	return (
+		<div className="qp-chip__panel" id={panelId}>
+			<button
+				type="button"
+				className="qp-chip__panel-action qp-geo-chip__detect"
+				onClick={onDetect}
+				aria-disabled={detecting}
+			>
+				{detecting
+					? __('Detecting…', 'geotagr')
+					: __('Use my current location', 'geotagr')}
+			</button>
+
+			{error && (
+				<p className="qp-geo-error" role="alert">
+					{error}
+				</p>
+			)}
+
+			<GeoSearchField
+				searchRef={searchRef}
+				query={query}
+				canSearch={!!trimmedQuery}
+				loading={loading}
+				onChange={onSearchChange}
+				onKeyDown={onSearchKeyDown}
+				onSearch={onSearch}
+			/>
+
+			{loading && (
+				<p className="qp-geo-search__loading">
+					{__('Searching…', 'geotagr')}
+				</p>
+			)}
+
+			{!loading && hasSearched && trimmedQuery && !hasResults && (
+				<p className="qp-geo-search__no-results">
+					{__('No results found.', 'geotagr')}
+				</p>
+			)}
+
+			<GeoSearchResults results={results} onPick={onPick} />
+
+			{trimmedQuery && (
+				<button
+					type="button"
+					className={`qp-geo-search__use-name${
+						hasResults
+							? ' qp-geo-search__use-name--has-results'
+							: ''
+					}`}
+					onClick={onUseTypedName}
+				>
+					{sprintf(
+						/* translators: %s: typed place name */
+						__('Use "%s" as place name', 'geotagr'),
+						trimmedQuery
+					)}
+				</button>
+			)}
+		</div>
+	);
+}
+
+/**
+ * Announce the outcome once a search finishes.
+ *
+ * A live region that mounts together with its text is skipped by many
+ * screen readers, so speak() carries the announcement instead.
+ *
+ * @param {boolean} loading     Whether a search is running.
+ * @param {boolean} hasSearched Whether a search has completed.
+ * @param {number}  count       Number of results.
+ */
+function useSearchAnnouncement(loading, hasSearched, count) {
+	const wasLoading = useRef(false);
+
+	useEffect(() => {
+		if (loading) {
+			wasLoading.current = true;
+			return;
+		}
+		if (!wasLoading.current || !hasSearched) {
+			return;
+		}
+		wasLoading.current = false;
+		speak(
+			count > 0
+				? sprintf(
+						/* translators: %d: number of locations found. */
+						_n(
+							'%d location found.',
+							'%d locations found.',
+							count,
+							'geotagr'
+						),
+						count
+					)
+				: __('No results found.', 'geotagr')
+		);
+	}, [loading, hasSearched, count]);
+}
+
+/**
  * Location control for the QuickPostr composer meta bar.
  *
  * Rendered through GeoExtensionChip (see extension.js), which maps the
@@ -47,40 +412,18 @@ export default function GeoChip({
 	const [query, setQuery] = useState('');
 	const [error, setError] = useState('');
 	const { detect, loading: detecting } = useGeoLocation(geocoding);
-	const { results, loading, hasSearched, search, clearResults } =
-		useNominatimSearch(geocoding);
+	const searchState = useNominatimSearch(geocoding);
+	const { loading, search, clearResults } = searchState;
 	const toggleRef = useRef(null);
 	const searchRef = useRef(null);
 	const panelId = useId();
-	const wasLoading = useRef(false);
+	const trimmedQuery = query.trim();
 
-	// Announce the outcome once a search finishes. A live region that mounts
-	// together with its text is skipped by many screen readers, so speak()
-	// carries the announcement instead.
-	useEffect(() => {
-		if (loading) {
-			wasLoading.current = true;
-			return;
-		}
-		if (!wasLoading.current || !hasSearched) {
-			return;
-		}
-		wasLoading.current = false;
-		speak(
-			results.length > 0
-				? sprintf(
-						/* translators: %d: number of locations found. */
-						_n(
-							'%d location found.',
-							'%d locations found.',
-							results.length,
-							'geotagr'
-						),
-						results.length
-					)
-				: __('No results found.', 'geotagr')
-		);
-	}, [loading, hasSearched, results.length]);
+	useSearchAnnouncement(
+		loading,
+		searchState.hasSearched,
+		searchState.results.length
+	);
 
 	// Move focus into the panel as it opens. Keyed on `isOpen` alone so typing
 	// a query never re-fires it.
@@ -90,17 +433,15 @@ export default function GeoChip({
 		}
 	}, [isOpen]);
 
-	const hasLocation =
-		geoData?.active && (geoData.lat !== null || !!geoData.place);
-	const label = hasLocation
-		? geoData.place || __('Location added', 'geotagr')
-		: __('Location', 'geotagr');
-
-	function commit(result) {
-		onLocationSelect(result);
+	function resetSearch() {
 		setQuery('');
 		setError('');
 		clearResults();
+	}
+
+	function commit(result) {
+		onLocationSelect(result);
+		resetSearch();
 		if (isOpen) {
 			onToggle?.();
 		}
@@ -124,32 +465,7 @@ export default function GeoChip({
 		try {
 			commit(await detect());
 		} catch (err) {
-			let message = __(
-				'Could not detect your location. Search for a place instead.',
-				'geotagr'
-			);
-			if (err?.code === 1) {
-				message = __(
-					'Location permission denied. Search for a place instead.',
-					'geotagr'
-				);
-			} else if (err?.code === 2) {
-				message = __(
-					'Location unavailable. Search for a place instead.',
-					'geotagr'
-				);
-			} else if (err?.code === 3) {
-				message = __(
-					'Location request timed out. Search for a place instead.',
-					'geotagr'
-				);
-			} else if (err?.message === 'geolocation-unavailable') {
-				message = __(
-					'Geolocation is not supported by your browser. Search for a place instead.',
-					'geotagr'
-				);
-			}
-			setError(message);
+			setError(detectErrorMessage(err));
 		}
 	}
 
@@ -165,14 +481,11 @@ export default function GeoChip({
 	}
 
 	function runSearch() {
-		if (loading || !query.trim()) {
+		if (loading || !trimmedQuery) {
 			return;
 		}
-		const bias =
-			geoData?.lat !== null && geoData?.lat !== undefined
-				? { lat: geoData.lat, lng: geoData.lng }
-				: null;
-		search(query, bias);
+		const hasBias = geoData?.lat !== null && geoData?.lat !== undefined;
+		search(query, hasBias ? { lat: geoData.lat, lng: geoData.lng } : null);
 	}
 
 	function handleSearchKeyDown(event) {
@@ -186,15 +499,13 @@ export default function GeoChip({
 		commit({
 			lat: geoData?.lat ?? null,
 			lng: geoData?.lng ?? null,
-			place: query.trim(),
+			place: trimmedQuery,
 			address: geoData?.address ?? '',
 		});
 	}
 
 	function handleClear() {
-		setQuery('');
-		setError('');
-		clearResults();
+		resetSearch();
 		onDismiss();
 		toggleRef.current?.focus();
 	}
@@ -205,163 +516,32 @@ export default function GeoChip({
 			role="presentation"
 			onKeyDown={handleKeyDown}
 		>
-			<div className="qp-chip__header">
-				<button
-					type="button"
-					ref={toggleRef}
-					className={`qp-chip__toggle${
-						hasLocation ? ' qp-chip__toggle--set' : ''
-					}`}
-					onClick={onToggle}
-					disabled={busy}
-					aria-expanded={isOpen}
-					aria-controls={panelId}
-					aria-label={
-						hasLocation
-							? sprintf(
-									/* translators: %s: the attached place name. */
-									__('Location: %s. Change it.', 'geotagr'),
-									label
-								)
-							: __('Add location', 'geotagr')
-					}
-				>
-					<svg
-						className="qp-chip__icon qp-chip__icon--svg"
-						aria-hidden="true"
-						xmlns="http://www.w3.org/2000/svg"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						strokeWidth="2"
-					>
-						<path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" />
-						<circle cx="12" cy="9" r="2.5" />
-					</svg>
-					<span className="qp-chip__label">{label}</span>
-				</button>
-				{hasLocation && (
-					<button
-						type="button"
-						className="qp-chip__clear"
-						onClick={handleClear}
-						disabled={busy}
-						aria-label={__('Remove location', 'geotagr')}
-					>
-						&#x2715;
-					</button>
-				)}
-			</div>
+			<GeoChipHeader
+				geoData={geoData}
+				toggleRef={toggleRef}
+				panelId={panelId}
+				isOpen={isOpen}
+				busy={busy}
+				onToggle={onToggle}
+				onClear={handleClear}
+			/>
 
 			{isOpen && (
-				<div className="qp-chip__panel" id={panelId}>
-					<button
-						type="button"
-						className="qp-chip__panel-action qp-geo-chip__detect"
-						onClick={handleDetect}
-						aria-disabled={detecting}
-					>
-						{detecting
-							? __('Detecting…', 'geotagr')
-							: __('Use my current location', 'geotagr')}
-					</button>
-
-					{error && (
-						<p className="qp-geo-error" role="alert">
-							{error}
-						</p>
-					)}
-
-					<div className="qp-geo-search">
-						<input
-							ref={searchRef}
-							type="search"
-							className="qp-geo-search__input"
-							placeholder={__('Search for a place…', 'geotagr')}
-							value={query}
-							onChange={handleSearchChange}
-							onKeyDown={handleSearchKeyDown}
-							aria-label={__('Search location', 'geotagr')}
-							enterKeyHint="search"
-						/>
-						<button
-							type="button"
-							className="qp-geo-search__button"
-							onClick={runSearch}
-							disabled={!query.trim()}
-							aria-disabled={loading}
-						>
-							{__('Search', 'geotagr')}
-						</button>
-					</div>
-
-					{loading && (
-						<p className="qp-geo-search__loading">
-							{__('Searching…', 'geotagr')}
-						</p>
-					)}
-
-					{!loading &&
-						hasSearched &&
-						query.trim() &&
-						results.length === 0 && (
-							<p className="qp-geo-search__no-results">
-								{__('No results found.', 'geotagr')}
-							</p>
-						)}
-
-					{results.length > 0 && (
-						<ul
-							className="qp-geo-search__results"
-							aria-label={__('Location suggestions', 'geotagr')}
-						>
-							{results.map((result, index) => {
-								const shortAddress = result.address
-									.split(',')
-									.slice(0, 2)
-									.join(',')
-									.trim();
-								const optionLabel =
-									result.place &&
-									result.place !== shortAddress
-										? `${result.place} — ${shortAddress}`
-										: shortAddress;
-								return (
-									<li
-										key={index}
-										className="qp-geo-search__result"
-									>
-										<button
-											type="button"
-											className="qp-geo-search__result-btn"
-											onClick={() => commit(result)}
-										>
-											{optionLabel}
-										</button>
-									</li>
-								);
-							})}
-						</ul>
-					)}
-
-					{query.trim() && (
-						<button
-							type="button"
-							className={`qp-geo-search__use-name${
-								results.length > 0
-									? ' qp-geo-search__use-name--has-results'
-									: ''
-							}`}
-							onClick={handleUseTypedName}
-						>
-							{sprintf(
-								/* translators: %s: typed place name */
-								__('Use "%s" as place name', 'geotagr'),
-								query.trim()
-							)}
-						</button>
-					)}
-				</div>
+				<GeoChipPanel
+					panelId={panelId}
+					detecting={detecting}
+					onDetect={handleDetect}
+					error={error}
+					searchRef={searchRef}
+					query={query}
+					trimmedQuery={trimmedQuery}
+					onSearchChange={handleSearchChange}
+					onSearchKeyDown={handleSearchKeyDown}
+					onSearch={runSearch}
+					search={searchState}
+					onPick={commit}
+					onUseTypedName={handleUseTypedName}
+				/>
 			)}
 		</div>
 	);
