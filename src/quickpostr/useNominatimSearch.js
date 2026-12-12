@@ -87,7 +87,7 @@ async function searchNominatim(query) {
  * position rather than the server's IP.
  *
  * @param {Object} geocoding GeoTagr\QuickPostr::config(): provider, proxyUrl, nonce.
- * @return {{results: Array<{lat: number, lng: number, place: string, address: string}>, loading: boolean, hasSearched: boolean, search: (query: string, bias?: {lat: number, lng: number}|null) => void, clearResults: () => void}}
+ * @return {{results: Array<{lat: number, lng: number, place: string, address: string}>, loading: boolean, hasSearched: boolean, usesNominatim: boolean, search: (query: string, bias?: {lat: number, lng: number}|null) => void, clearResults: () => void}}
  *   search(query, bias?) runs a geocode request, delayed only as far as needed
  *   to respect MIN_INTERVAL_MS; hasSearched becomes true after the first
  *   completed search, so "No results" shows only after a real search.
@@ -101,6 +101,8 @@ export default function useNominatimSearch(geocoding) {
 	const provider = geocoding?.provider ?? 'nominatim';
 	const proxyUrl = geocoding?.proxyUrl ?? '';
 	const nonce = geocoding?.nonce ?? '';
+	// Nominatim is the default and also the Mapbox fallback.
+	const usesNominatim = !(provider === 'google' && proxyUrl);
 
 	const search = useCallback(
 		(query, bias = null) => {
@@ -124,11 +126,10 @@ export default function useNominatimSearch(geocoding) {
 				lastRequestRef.current = Date.now();
 
 				try {
-					// Nominatim is the default and also the Mapbox fallback.
 					setResults(
-						provider === 'google' && proxyUrl
-							? await searchViaProxy(query, bias, proxyUrl, nonce)
-							: await searchNominatim(query)
+						usesNominatim
+							? await searchNominatim(query)
+							: await searchViaProxy(query, bias, proxyUrl, nonce)
 					);
 				} catch {
 					setResults([]);
@@ -140,7 +141,7 @@ export default function useNominatimSearch(geocoding) {
 
 			timerRef.current = setTimeout(runSearch, wait);
 		},
-		[provider, proxyUrl, nonce]
+		[usesNominatim, proxyUrl, nonce]
 	);
 
 	const clearResults = useCallback(() => {
@@ -150,5 +151,12 @@ export default function useNominatimSearch(geocoding) {
 		setHasSearched(false);
 	}, []);
 
-	return { results, loading, hasSearched, search, clearResults };
+	return {
+		results,
+		loading,
+		hasSearched,
+		usesNominatim,
+		search,
+		clearResults,
+	};
 }

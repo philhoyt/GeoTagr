@@ -85,33 +85,49 @@ function LocationIcon() {
 }
 
 /**
- * The list of search results, one button each.
+ * The list of search results, one button each, and the OpenStreetMap credit
+ * Nominatim's usage policy asks for wherever its results are shown.
  *
  * @param {Object}                                                                       props
  * @param {Array<{lat: number, lng: number, place: string, address: string}>}            props.results Results; renders nothing when empty.
  * @param {(result: {lat: number, lng: number, place: string, address: string}) => void} props.onPick  Attaches the picked result.
+ * @param {boolean}                                                                      props.credit  Whether the results came from Nominatim.
  */
-function GeoSearchResults({ results, onPick }) {
+function GeoSearchResults({ results, onPick, credit }) {
 	if (results.length === 0) {
 		return null;
 	}
 	return (
-		<ul
-			className="qp-geo-search__results"
-			aria-label={__('Location suggestions', 'geotagr')}
-		>
-			{results.map((result, index) => (
-				<li key={index} className="qp-geo-search__result">
-					<button
-						type="button"
-						className="qp-geo-search__result-btn"
-						onClick={() => onPick(result)}
+		<>
+			<ul
+				className="qp-geo-search__results"
+				aria-label={__('Location suggestions', 'geotagr')}
+			>
+				{results.map((result, index) => (
+					<li key={index} className="qp-geo-search__result">
+						<button
+							type="button"
+							className="qp-geo-search__result-btn"
+							onClick={() => onPick(result)}
+						>
+							{resultLabel(result)}
+						</button>
+					</li>
+				))}
+			</ul>
+			{credit && (
+				<p className="qp-geo-search__attribution">
+					{'© '}
+					<a
+						href="https://www.openstreetmap.org/copyright"
+						target="_blank"
+						rel="noopener noreferrer"
 					>
-						{resultLabel(result)}
-					</button>
-				</li>
-			))}
-		</ul>
+						{__('OpenStreetMap contributors', 'geotagr')}
+					</a>
+				</p>
+			)}
+		</>
 	);
 }
 
@@ -245,7 +261,7 @@ function GeoChipHeader({
  * @param {(event: Event) => void}         props.onSearchChange  Field change handler.
  * @param {(event: KeyboardEvent) => void} props.onSearchKeyDown Field keydown handler.
  * @param {() => void}                     props.onSearch        Runs the search.
- * @param {Object}                         props.search          useNominatimSearch() state: results, loading, hasSearched.
+ * @param {Object}                         props.search          useNominatimSearch() state: results, loading, hasSearched, usesNominatim.
  * @param {(result: Object) => void}       props.onPick          Attaches a result.
  * @param {() => void}                     props.onUseTypedName  Attaches the typed name.
  */
@@ -264,7 +280,7 @@ function GeoChipPanel({
 	onPick,
 	onUseTypedName,
 }) {
-	const { results, loading, hasSearched } = search;
+	const { results, loading, hasSearched, usesNominatim } = search;
 	const hasResults = results.length > 0;
 	return (
 		<div className="qp-chip__panel" id={panelId}>
@@ -307,7 +323,11 @@ function GeoChipPanel({
 				</p>
 			)}
 
-			<GeoSearchResults results={results} onPick={onPick} />
+			<GeoSearchResults
+				results={results}
+				onPick={onPick}
+				credit={usesNominatim}
+			/>
 
 			{trimmedQuery && (
 				<button
