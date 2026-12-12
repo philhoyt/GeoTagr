@@ -4,7 +4,7 @@ Tags: geolocation, geocoding, map, metadata, location
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 0.11.0
+Stable tag: 0.12.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -76,6 +76,16 @@ Location access is now decided per post. Users who can edit posts but not a part
 Anonymous REST API reads of latitude, longitude, and address now return 0, 0 and an empty address by default. A value of 0, 0 means redacted or absent, not a real coordinate; do not plot it. Logged-in users who can edit posts, including application-password clients, still receive stored values; the gate is role-level, so any contributor-and-above account reads coordinates on every post. Headless front ends, feeds, or map widgets that read coordinates anonymously need Settings > GeoTagr > Public API visibility set to "Rounded" or "Exact" (Exact restores the previous output). The place name stays public in every mode and can be a precise business or building name. Purge page and object caches after upgrading.
 
 == Changelog ==
+
+= 0.12.0 =
+* Added a personal-data exporter and eraser, so Tools > Export Personal Data and Erase Personal Data include the locations on a user's posts.
+* Changed location terms to come only from published posts. Visitors who cannot edit posts get a 404 for a location no published post uses, on its archive page and in the REST API, so draft and private posts no longer reveal where they were written.
+* Fixed Google geocoding errors being cached for a day and shown as a successful result. They now return an error and are not cached.
+* Fixed a failed location lookup being saved as the place name "undefined".
+* Fixed the Google API key help text, which recommended an HTTP referrer restriction that blocks the key. It now recommends IP address and API restrictions.
+* Fixed the QuickPostr Location chip so screen readers announce search results, and focus stays on its buttons while a lookup runs.
+* Fixed the spacing of the location fields in the editor panel on WordPress 7.2.
+* Tested with PHP 8.5 and 8.6.
 
 = 0.11.0 =
 * Added the Location chip for QuickPostr's front-end composer, registered through QuickPostr's extension API (QuickPostr 0.21.0 or later; 0.22.0 or later uses this chip instead of its built-in one). The chip reads the geocoding provider from Settings > GeoTagr, writes the four location meta keys and fires `geo_tagr_meta_saved`.
