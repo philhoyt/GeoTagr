@@ -18,6 +18,61 @@ async function openGeoTagrPanel(page) {
 	}
 }
 
+/**
+ * Open the location picker from the GeoTagr panel.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @return {import('@playwright/test').Locator} The picker dialog.
+ */
+async function openPicker(page) {
+	const sidebar = page.getByRole('region', { name: 'Editor settings' });
+	await sidebar
+		.getByRole('button', { name: /^(Set|Change) location$/ })
+		.click();
+	const dialog = page.getByRole('dialog', { name: 'Set location' });
+	await expect(dialog).toBeVisible();
+	return dialog;
+}
+
+/**
+ * Answer map tiles and Nominatim locally, so no test reaches the network.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {Object}                          [reverse] Body for /reverse.
+ */
+async function stubOpenStreetMap(page, reverse = {}) {
+	await page.route('**/tile.openstreetmap.org/**', (route) =>
+		route.fulfill({ status: 204 })
+	);
+	await page.route('**/nominatim.openstreetmap.org/reverse**', (route) =>
+		route.fulfill({ json: reverse })
+	);
+}
+
+/**
+ * Save the geocoding provider and server key on the settings page.
+ *
+ * @param {Object}                          admin    Admin utils.
+ * @param {import('@playwright/test').Page} page     Page.
+ * @param {string}                          provider 'nominatim' or 'google'.
+ * @param {string}                          key      Server geocoding key.
+ */
+async function setProvider(admin, page, provider, key) {
+	await admin.visitAdminPage('options-general.php', 'page=geotagr-settings');
+	await page.locator('#geotagr-provider').selectOption(provider);
+	await page.locator('#geotagr-api-key').fill(key);
+	await page.getByRole('button', { name: 'Save Changes' }).click();
+	await expect(page.locator('#setting-error-settings_updated')).toBeVisible();
+}
+
+async function savedMeta(requestUtils, postId) {
+	const saved = await requestUtils.rest({
+		path: `/wp/v2/posts/${postId}`,
+		params: { context: 'edit' },
+	});
+	return saved.meta;
+}
+
 test.describe('GeoTagr', () => {
 	test.beforeAll(async ({ requestUtils }) => {
 		// The PHPUnit bootstrap reinstalls the tests site with no active
@@ -30,26 +85,27 @@ test.describe('GeoTagr', () => {
 		await requestUtils.deleteAllPosts();
 	});
 
-	test('panel saves location meta and the Location Name block renders it', async ({
+	test('picker applies typed details; the Location Name block renders them', async ({
 		admin,
 		editor,
 		page,
 		requestUtils,
 	}) => {
+		await stubOpenStreetMap(page);
 		await admin.createNewPost({ title: 'Geotagged post' });
 		await editor.openDocumentSettingsSidebar();
 		await openGeoTagrPanel(page);
 
-		const sidebar = page.getByRole('region', { name: 'Editor settings' });
-		await sidebar
-			.getByRole('spinbutton', { name: 'Latitude' })
-			.fill('41.4993');
-		await sidebar
-			.getByRole('spinbutton', { name: 'Longitude' })
+		const dialog = await openPicker(page);
+		await dialog.getByRole('textbox', { name: 'Latitude' }).fill('41.4993');
+		await dialog
+			.getByRole('textbox', { name: 'Longitude' })
 			.fill('-81.6944');
-		await sidebar
+		await dialog
 			.getByRole('textbox', { name: 'Place name' })
 			.fill('West Side Market');
+		await dialog.getByRole('button', { name: 'Use this location' }).click();
+		await expect(dialog).toBeHidden();
 
 		await editor.insertBlock({ name: 'geotagr/location-name' });
 		await expect(
@@ -57,14 +113,10 @@ test.describe('GeoTagr', () => {
 		).toHaveText('West Side Market');
 
 		const postId = await editor.publishPost();
-
-		const saved = await requestUtils.rest({
-			path: `/wp/v2/posts/${postId}`,
-			params: { context: 'edit' },
-		});
-		expect(saved.meta._geo_tagr_lat).toBeCloseTo(41.4993, 4);
-		expect(saved.meta._geo_tagr_lng).toBeCloseTo(-81.6944, 4);
-		expect(saved.meta._geo_tagr_place).toBe('West Side Market');
+		const meta = await savedMeta(requestUtils, postId);
+		expect(meta._geo_tagr_lat).toBeCloseTo(41.4993, 4);
+		expect(meta._geo_tagr_lng).toBeCloseTo(-81.6944, 4);
+		expect(meta._geo_tagr_place).toBe('West Side Market');
 
 		await page.goto(`/?p=${postId}`);
 		await expect(
@@ -72,14 +124,110 @@ test.describe('GeoTagr', () => {
 		).toHaveText('West Side Market');
 	});
 
-	test('clearing a coordinate saves and removes the key', async ({
+	test('search, pick a result, apply and save', async ({
 		admin,
 		editor,
 		page,
 		requestUtils,
 	}) => {
+		await stubOpenStreetMap(page);
+		await page.route('**/nominatim.openstreetmap.org/search**', (route) =>
+			route.fulfill({
+				json: [
+					{
+						lat: '41.4847',
+						lon: '-81.7030',
+						name: 'West Side Market',
+						display_name:
+							'West Side Market, 1979 W 25th St, Cleveland',
+					},
+				],
+			})
+		);
+		await admin.createNewPost({ title: 'Searched post' });
+		await editor.openDocumentSettingsSidebar();
+		await openGeoTagrPanel(page);
+
+		const dialog = await openPicker(page);
+		await dialog
+			.getByRole('textbox', { name: 'Search for a place or address' })
+			.fill('west side market');
+		await dialog
+			.getByRole('button', { name: 'Search', exact: true })
+			.click();
+		await dialog.getByRole('button', { name: /^West Side Market/ }).click();
+		await expect(
+			dialog.getByRole('textbox', { name: 'Latitude' })
+		).toHaveValue('41.4847');
+		await dialog.getByRole('button', { name: 'Use this location' }).click();
+
+		await editor.saveDraft();
+		const postId = await editor.page.evaluate(() =>
+			window.wp.data.select('core/editor').getCurrentPostId()
+		);
+		const meta = await savedMeta(requestUtils, postId);
+		expect(meta._geo_tagr_lat).toBeCloseTo(41.4847, 4);
+		expect(meta._geo_tagr_lng).toBeCloseTo(-81.703, 4);
+		expect(meta._geo_tagr_place).toBe('West Side Market');
+		expect(meta._geo_tagr_address).toBe(
+			'West Side Market, 1979 W 25th St, Cleveland'
+		);
+	});
+
+	test('clicking the map sets the point and fills the names', async ({
+		admin,
+		editor,
+		page,
+		requestUtils,
+	}) => {
+		await stubOpenStreetMap(page, {
+			name: 'Clicked Place',
+			category: 'amenity',
+			display_name: 'Clicked Place, Somewhere',
+		});
+		await admin.createNewPost({ title: 'Clicked post' });
+		await editor.openDocumentSettingsSidebar();
+		await openGeoTagrPanel(page);
+
+		const dialog = await openPicker(page);
+		// Off-centre: the world view is centred on 0,0, which means "no location".
+		await dialog
+			.getByRole('region', { name: 'Location map' })
+			.click({ position: { x: 150, y: 120 } });
+		const latitude = dialog.getByRole('textbox', { name: 'Latitude' });
+		await expect(latitude).not.toHaveValue('');
+		await expect(
+			dialog.getByRole('textbox', { name: 'Place name' })
+		).toHaveValue('Clicked Place');
+		const lat = parseFloat(await latitude.inputValue());
+		const lng = parseFloat(
+			await dialog
+				.getByRole('textbox', { name: 'Longitude' })
+				.inputValue()
+		);
+		// Rounded to five decimals.
+		expect(Math.round(lat * 1e5) / 1e5).toBe(lat);
+
+		await dialog.getByRole('button', { name: 'Use this location' }).click();
+		await editor.saveDraft();
+		const postId = await page.evaluate(() =>
+			window.wp.data.select('core/editor').getCurrentPostId()
+		);
+		const meta = await savedMeta(requestUtils, postId);
+		expect(meta._geo_tagr_lat).toBeCloseTo(lat, 5);
+		expect(meta._geo_tagr_lng).toBeCloseTo(lng, 5);
+		expect(meta._geo_tagr_address).toBe('Clicked Place, Somewhere');
+	});
+
+	test('cancelling the picker leaves the post unchanged', async ({
+		admin,
+		editor,
+		page,
+		requestUtils,
+	}) => {
+		await stubOpenStreetMap(page);
 		const post = await requestUtils.createPost({
-			title: 'Clear me',
+			title: 'Keep me',
 			status: 'draft',
 			meta: {
 				_geo_tagr_lat: 10.5,
@@ -87,25 +235,157 @@ test.describe('GeoTagr', () => {
 				_geo_tagr_place: 'Somewhere',
 			},
 		});
+		await admin.editPost(post.id);
+		await editor.openDocumentSettingsSidebar();
+		await openGeoTagrPanel(page);
 
+		const dialog = await openPicker(page);
+		await expect(
+			dialog.getByRole('textbox', { name: 'Latitude' })
+		).toHaveValue('10.5');
+		await dialog.getByRole('textbox', { name: 'Latitude' }).fill('11');
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(dialog).toBeHidden();
+
+		expect(
+			await page.evaluate(() =>
+				window.wp.data.select('core/editor').isEditedPostDirty()
+			)
+		).toBe(false);
+		const meta = await savedMeta(requestUtils, post.id);
+		expect(meta._geo_tagr_lat).toBeCloseTo(10.5, 4);
+	});
+
+	test('Remove location deletes the location on save', async ({
+		admin,
+		editor,
+		page,
+		requestUtils,
+	}) => {
+		await stubOpenStreetMap(page);
+		const post = await requestUtils.createPost({
+			title: 'Clear me',
+			status: 'draft',
+			meta: {
+				_geo_tagr_lat: 10.5,
+				_geo_tagr_lng: 20.5,
+				_geo_tagr_place: 'Somewhere',
+				_geo_tagr_address: '1 Main St',
+			},
+		});
 		await admin.editPost(post.id);
 		await editor.openDocumentSettingsSidebar();
 		await openGeoTagrPanel(page);
 
 		const sidebar = page.getByRole('region', { name: 'Editor settings' });
-		const latitude = sidebar.getByRole('spinbutton', { name: 'Latitude' });
-		await expect(latitude).toHaveValue('10.5');
-		await latitude.fill('');
-
+		await sidebar.getByRole('button', { name: 'Remove location' }).click();
+		await expect(sidebar.getByText('No location set.')).toBeVisible();
 		await editor.saveDraft();
 
-		const saved = await requestUtils.rest({
-			path: `/wp/v2/posts/${post.id}`,
-			params: { context: 'edit' },
+		const meta = await savedMeta(requestUtils, post.id);
+		// Core returns 0 and '' for unset registered meta.
+		expect(meta._geo_tagr_lat).toBe(0);
+		expect(meta._geo_tagr_lng).toBe(0);
+		expect(meta._geo_tagr_place).toBe('');
+		expect(meta._geo_tagr_address).toBe('');
+	});
+
+	test('the picker works from the keyboard and Escape returns focus', async ({
+		admin,
+		editor,
+		page,
+	}) => {
+		await stubOpenStreetMap(page);
+		await page.route('**/nominatim.openstreetmap.org/search**', (route) =>
+			route.fulfill({
+				json: [
+					{
+						lat: '1.5',
+						lon: '2.5',
+						name: 'Keyboard Cafe',
+						display_name: 'Keyboard Cafe, Tab St',
+					},
+				],
+			})
+		);
+		await admin.createNewPost({ title: 'Keyboard post' });
+		await editor.openDocumentSettingsSidebar();
+		await openGeoTagrPanel(page);
+
+		const sidebar = page.getByRole('region', { name: 'Editor settings' });
+		const opener = sidebar.getByRole('button', { name: 'Set location' });
+		await opener.focus();
+		await page.keyboard.press('Enter');
+		const dialog = page.getByRole('dialog', { name: 'Set location' });
+		const search = dialog.getByRole('textbox', {
+			name: 'Search for a place or address',
 		});
-		// Core returns 0 for an unset number meta.
-		expect(saved.meta._geo_tagr_lat).toBe(0);
-		expect(saved.meta._geo_tagr_lng).toBeCloseTo(20.5, 4);
+		await expect(search).toBeFocused();
+
+		await page.keyboard.type('keyboard cafe');
+		await page.keyboard.press('Enter');
+		const result = dialog.getByRole('button', { name: /^Keyboard Cafe/ });
+		await expect(result).toBeVisible();
+		await page.keyboard.press('Tab');
+		await page.keyboard.press('Tab');
+		await expect(result).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(
+			dialog.getByRole('textbox', { name: 'Latitude' })
+		).toHaveValue('1.5');
+
+		const apply = dialog.getByRole('button', { name: 'Use this location' });
+		await apply.focus();
+		await page.keyboard.press('Enter');
+		await expect(dialog).toBeHidden();
+		await expect(
+			sidebar.getByRole('button', { name: 'Change location' })
+		).toBeFocused();
+
+		await page.keyboard.press('Enter');
+		await expect(dialog).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(dialog).toBeHidden();
+		await expect(
+			sidebar.getByRole('button', { name: 'Change location' })
+		).toBeFocused();
+	});
+
+	test('Google without a browser Maps key draws no map at all', async ({
+		admin,
+		editor,
+		page,
+	}) => {
+		const mapRequests = [];
+		page.on('request', (request) => {
+			if (
+				/tile\.openstreetmap\.org|maps\.googleapis\.com/.test(
+					request.url()
+				)
+			) {
+				mapRequests.push(request.url());
+			}
+		});
+
+		await setProvider(admin, page, 'google', 'server-key-for-test');
+		try {
+			await admin.createNewPost({ title: 'Google, no map key' });
+			await editor.openDocumentSettingsSidebar();
+			await openGeoTagrPanel(page);
+
+			const dialog = await openPicker(page);
+			await expect(
+				dialog.getByText(
+					'Map unavailable: no Google Maps browser key is saved.'
+				)
+			).toBeVisible();
+			await expect(
+				dialog.getByRole('region', { name: 'Location map' })
+			).toHaveCount(0);
+			expect(mapRequests).toEqual([]);
+		} finally {
+			await setProvider(admin, page, 'nominatim', '');
+		}
 	});
 
 	test('Location Name block renders nothing when the post has no place', async ({
