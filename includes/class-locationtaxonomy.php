@@ -28,11 +28,9 @@ class LocationTaxonomy {
 	 *                        When true, shows in admin UI, nav menus, and REST API.
 	 */
 	public function register( bool $is_public = false ): void {
-		$post_types = apply_filters( 'geo_tagr_allowed_post_types', array( 'post' ) );
-
 		register_taxonomy(
 			self::TAXONOMY,
-			(array) $post_types,
+			Settings::allowed_post_types(),
 			array(
 				'labels'             => array(
 					'name'          => __( 'Geo Tags', 'geotagr' ),

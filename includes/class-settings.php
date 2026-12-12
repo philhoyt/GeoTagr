@@ -275,6 +275,22 @@ class Settings {
 	}
 
 	/**
+	 * Post types GeoTagr is enabled on.
+	 *
+	 * @return string[] The saved post types, as filtered by geo_tagr_allowed_post_types.
+	 */
+	public static function allowed_post_types(): array {
+		/**
+		 * Filters the post types GeoTagr adds location fields to.
+		 *
+		 * GeoTagr hooks this itself to return the saved setting.
+		 *
+		 * @param string[] $post_types Post type names. Default array( 'post' ).
+		 */
+		return (array) apply_filters( 'geo_tagr_allowed_post_types', array( 'post' ) );
+	}
+
+	/**
 	 * Render the settings page.
 	 */
 	public function render_page(): void {

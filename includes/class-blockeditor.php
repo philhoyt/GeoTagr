@@ -29,8 +29,7 @@ class BlockEditor {
 		}
 
 		$post_type     = get_post_type();
-		$allowed_types = apply_filters( 'geo_tagr_allowed_post_types', array( 'post' ) );
-		if ( $post_type && ! in_array( $post_type, (array) $allowed_types, true ) ) {
+		if ( $post_type && ! in_array( $post_type, Settings::allowed_post_types(), true ) ) {
 			return;
 		}
 
@@ -81,8 +80,7 @@ class BlockEditor {
 		// Only on post-editor screens for enabled post types — not the Site
 		// Editor, widgets screen, or post types GeoTagr is not enabled for.
 		$screen        = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-		$allowed_types = (array) apply_filters( 'geo_tagr_allowed_post_types', array( 'post' ) );
-		if ( ! $screen || ! $screen->is_block_editor() || ! in_array( $screen->post_type, $allowed_types, true ) ) {
+		if ( ! $screen || ! $screen->is_block_editor() || ! in_array( $screen->post_type, Settings::allowed_post_types(), true ) ) {
 			return;
 		}
 

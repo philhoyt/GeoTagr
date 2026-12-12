@@ -73,9 +73,7 @@ class Meta {
 	 * allowed post type.
 	 */
 	public function register(): void {
-		$post_types = apply_filters( 'geo_tagr_allowed_post_types', array( 'post' ) );
-
-		foreach ( (array) $post_types as $post_type ) {
+		foreach ( Settings::allowed_post_types() as $post_type ) {
 			foreach ( self::KEYS as $key => $config ) {
 				$show_in_rest = true;
 				if ( isset( $config['max'] ) ) {

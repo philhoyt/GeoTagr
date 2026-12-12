@@ -28,9 +28,7 @@ class Metabox {
 	 * sidebar panel, does not also render this box.
 	 */
 	public function register(): void {
-		$post_types = apply_filters( 'geo_tagr_allowed_post_types', array( 'post' ) );
-
-		foreach ( (array) $post_types as $post_type ) {
+		foreach ( Settings::allowed_post_types() as $post_type ) {
 			add_meta_box(
 				'geo-tagr',
 				__( 'GeoTagr', 'geotagr' ),
@@ -138,8 +136,7 @@ class Metabox {
 			return;
 		}
 
-		$allowed_types = (array) apply_filters( 'geo_tagr_allowed_post_types', array( 'post' ) );
-		if ( ! in_array( get_post_type( $post_id ), $allowed_types, true ) ) {
+		if ( ! in_array( get_post_type( $post_id ), Settings::allowed_post_types(), true ) ) {
 			return;
 		}
 

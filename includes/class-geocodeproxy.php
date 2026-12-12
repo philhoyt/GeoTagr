@@ -63,7 +63,7 @@ class GeocodeProxy {
 		$allowed = current_user_can( 'edit_posts' );
 
 		if ( ! $allowed ) {
-			foreach ( (array) apply_filters( 'geo_tagr_allowed_post_types', array( 'post' ) ) as $post_type ) {
+			foreach ( Settings::allowed_post_types() as $post_type ) {
 				$object = get_post_type_object( (string) $post_type );
 				if ( $object && current_user_can( $object->cap->edit_posts ) ) {
 					$allowed = true;
