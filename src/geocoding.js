@@ -13,10 +13,10 @@
  * falls back to Nominatim when the selected provider has no key saved.
  */
 
-const NOMINATIM_SEARCH =
-	'https://nominatim.openstreetmap.org/search?format=jsonv2';
-const NOMINATIM_REVERSE =
-	'https://nominatim.openstreetmap.org/reverse?format=jsonv2';
+import { NOMINATIM_BASE } from './nominatim';
+
+const NOMINATIM_SEARCH = `${NOMINATIM_BASE}/search?format=jsonv2`;
+const NOMINATIM_REVERSE = `${NOMINATIM_BASE}/reverse?format=jsonv2`;
 const NOMINATIM_UA = `GeoTagr/${window.geoTagrData?.version ?? '1.0.0'}`;
 
 // Nominatim doesn't index suite/unit numbers — strip and retry.

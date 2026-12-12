@@ -1,6 +1,5 @@
 import { useState } from '@wordpress/element';
-
-const NOMINATIM = 'https://nominatim.openstreetmap.org';
+import { NOMINATIM_BASE } from '../nominatim';
 
 /**
  * Hook wrapping the browser Geolocation API + provider-aware reverse geocode.
@@ -56,7 +55,7 @@ export default function useGeoLocation(geocoding) {
 
 			// Nominatim (default, also used as Mapbox fallback).
 			const qs = new URLSearchParams({ lat, lon: lng, format: 'json' });
-			const res = await fetch(`${NOMINATIM}/reverse?${qs}`);
+			const res = await fetch(`${NOMINATIM_BASE}/reverse?${qs}`);
 			const data = await res.json();
 
 			const place =

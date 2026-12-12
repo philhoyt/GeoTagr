@@ -1,6 +1,5 @@
 import { useState, useRef, useCallback } from '@wordpress/element';
-
-const NOMINATIM = 'https://nominatim.openstreetmap.org';
+import { NOMINATIM_BASE } from '../nominatim';
 
 /**
  * Minimum spacing between geocoding requests.
@@ -99,7 +98,9 @@ export default function useNominatimSearch(geocoding) {
 							format: 'json',
 							limit: '5',
 						});
-						const res = await fetch(`${NOMINATIM}/search?${qs}`);
+						const res = await fetch(
+							`${NOMINATIM_BASE}/search?${qs}`
+						);
 						const data = await res.json();
 						setResults(
 							data.map((r) => ({
