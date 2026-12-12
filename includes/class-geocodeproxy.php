@@ -63,7 +63,7 @@ class GeocodeProxy {
 		$allowed = current_user_can( 'edit_posts' );
 
 		if ( ! $allowed ) {
-			foreach ( (array) apply_filters( 'geo_tagr_allowed_post_types', array( 'post' ) ) as $post_type ) {
+			foreach ( Settings::allowed_post_types() as $post_type ) {
 				$object = get_post_type_object( (string) $post_type );
 				if ( $object && current_user_can( $object->cap->edit_posts ) ) {
 					$allowed = true;
@@ -84,6 +84,15 @@ class GeocodeProxy {
 		 * @param int  $user_id Current user ID.
 		 */
 		return (bool) apply_filters( 'geo_tagr_can_geocode', $allowed, get_current_user_id() );
+	}
+
+	/**
+	 * Absolute URL of the proxy route, for the editor scripts.
+	 *
+	 * @return string
+	 */
+	public static function url(): string {
+		return rest_url( self::NAMESPACE . self::ROUTE );
 	}
 
 	/**
@@ -110,11 +119,11 @@ class GeocodeProxy {
 					),
 					'lat'   => array(
 						'type'              => 'number',
-						'validate_callback' => static fn( $v ): bool => is_numeric( $v ) && abs( (float) $v ) <= 90,
+						'validate_callback' => static fn( $v ): bool => is_numeric( $v ) && abs( (float) $v ) <= Meta::MAX_LAT,
 					),
 					'lng'   => array(
 						'type'              => 'number',
-						'validate_callback' => static fn( $v ): bool => is_numeric( $v ) && abs( (float) $v ) <= 180,
+						'validate_callback' => static fn( $v ): bool => is_numeric( $v ) && abs( (float) $v ) <= Meta::MAX_LNG,
 					),
 				),
 			)
@@ -128,10 +137,7 @@ class GeocodeProxy {
 	 * @return \WP_REST_Response|\WP_Error
 	 */
 	public function handle( \WP_REST_Request $request ): \WP_REST_Response|\WP_Error {
-		$provider = Settings::get( 'geocoding_provider', 'nominatim' );
-		$api_key  = Settings::get( 'geocoding_api_key', '' );
-
-		if ( 'google' !== $provider || empty( $api_key ) ) {
+		if ( 'google' !== Settings::effective_provider() ) {
 			return new \WP_Error(
 				'geotagr_no_proxy_needed',
 				__( 'This provider does not require a server-side proxy.', 'geotagr' ),
@@ -139,9 +145,10 @@ class GeocodeProxy {
 			);
 		}
 
-		$type = $request->get_param( 'type' );
-		$lat  = $request->get_param( 'lat' );
-		$lng  = $request->get_param( 'lng' );
+		$api_key = (string) Settings::get( 'geocoding_api_key' );
+		$type    = $request->get_param( 'type' );
+		$lat     = $request->get_param( 'lat' );
+		$lng     = $request->get_param( 'lng' );
 
 		if ( 'forward' === $type ) {
 			$query = $request->get_param( 'query' );

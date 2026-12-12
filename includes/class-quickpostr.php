@@ -78,22 +78,7 @@ class QuickPostr {
 			return;
 		}
 
-		$asset_file = GEOTAGR_PLUGIN_DIR . 'build/quickpostr.asset.php';
-
-		if ( ! file_exists( $asset_file ) ) {
-			return;
-		}
-
-		$asset = require $asset_file;
-
-		wp_register_script(
-			self::SCRIPT_HANDLE,
-			GEOTAGR_PLUGIN_URL . 'build/quickpostr.js',
-			array_merge( array( self::REGISTRY_HANDLE ), $asset['dependencies'] ),
-			$asset['version'],
-			true
-		);
-		wp_set_script_translations( self::SCRIPT_HANDLE, 'geotagr', GEOTAGR_PLUGIN_DIR . 'languages' );
+		Assets::register_script( self::SCRIPT_HANDLE, 'quickpostr', array( self::REGISTRY_HANDLE ) );
 	}
 
 	/**
@@ -138,13 +123,13 @@ class QuickPostr {
 			'properties' => array(
 				'lat'     => array(
 					'type'    => 'number',
-					'minimum' => -90,
-					'maximum' => 90,
+					'minimum' => -Meta::MAX_LAT,
+					'maximum' => Meta::MAX_LAT,
 				),
 				'lng'     => array(
 					'type'    => 'number',
-					'minimum' => -180,
-					'maximum' => 180,
+					'minimum' => -Meta::MAX_LNG,
+					'maximum' => Meta::MAX_LNG,
 				),
 				'place'   => array( 'type' => 'string' ),
 				'address' => array( 'type' => 'string' ),
@@ -177,10 +162,10 @@ class QuickPostr {
 		}
 
 		$meta = array(
-			'_geo_tagr_lat'     => isset( $value['lat'] ) ? (float) $value['lat'] : null,
-			'_geo_tagr_lng'     => isset( $value['lng'] ) ? (float) $value['lng'] : null,
-			'_geo_tagr_place'   => isset( $value['place'] ) ? sanitize_text_field( (string) $value['place'] ) : null,
-			'_geo_tagr_address' => isset( $value['address'] ) ? sanitize_text_field( (string) $value['address'] ) : null,
+			Meta::KEY_LAT     => isset( $value['lat'] ) ? (float) $value['lat'] : null,
+			Meta::KEY_LNG     => isset( $value['lng'] ) ? (float) $value['lng'] : null,
+			Meta::KEY_PLACE   => isset( $value['place'] ) ? sanitize_text_field( (string) $value['place'] ) : null,
+			Meta::KEY_ADDRESS => isset( $value['address'] ) ? sanitize_text_field( (string) $value['address'] ) : null,
 		);
 
 		$written = false;
@@ -213,16 +198,9 @@ class QuickPostr {
 	 * @return array{provider: string, proxyUrl: string, nonce: string}
 	 */
 	public static function config(): array {
-		$provider = (string) Settings::get( 'geocoding_provider', 'nominatim' );
-		$api_key  = (string) Settings::get( 'geocoding_api_key', '' );
-
-		if ( 'google' !== $provider || '' === $api_key ) {
-			$provider = 'nominatim';
-		}
-
 		return array(
-			'provider' => $provider,
-			'proxyUrl' => rest_url( 'geotagr/v1/geocode' ),
+			'provider' => Settings::effective_provider( false ),
+			'proxyUrl' => GeocodeProxy::url(),
 			'nonce'    => wp_create_nonce( 'wp_rest' ),
 		);
 	}

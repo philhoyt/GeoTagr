@@ -19,6 +19,36 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Meta {
 
 	/**
+	 * Latitude post meta key (number).
+	 */
+	public const KEY_LAT = '_geo_tagr_lat';
+
+	/**
+	 * Longitude post meta key (number).
+	 */
+	public const KEY_LNG = '_geo_tagr_lng';
+
+	/**
+	 * Place name post meta key (string).
+	 */
+	public const KEY_PLACE = '_geo_tagr_place';
+
+	/**
+	 * Formatted address post meta key (string).
+	 */
+	public const KEY_ADDRESS = '_geo_tagr_address';
+
+	/**
+	 * Largest absolute latitude, in degrees.
+	 */
+	public const MAX_LAT = 90;
+
+	/**
+	 * Largest absolute longitude, in degrees.
+	 */
+	public const MAX_LNG = 180;
+
+	/**
 	 * Decimal places kept in `rounded` mode for REST readers who cannot edit the post (≈110 m).
 	 */
 	public const PUBLIC_PRECISION = 3;
@@ -35,47 +65,54 @@ class Meta {
 	 *
 	 * @var string[]
 	 */
-	private const GATED_COORDINATES = array( '_geo_tagr_lat', '_geo_tagr_lng' );
+	private const GATED_COORDINATES = array( self::KEY_LAT, self::KEY_LNG );
 
 	/**
 	 * Address key that is redacted for readers who cannot edit the post in every mode but `exact`.
 	 */
-	private const GATED_ADDRESS = '_geo_tagr_address';
+	private const GATED_ADDRESS = self::KEY_ADDRESS;
 
 	/**
-	 * Meta key definitions: key => sanitize callback.
+	 * Meta key definitions: REST type, plus the absolute bound for a number
+	 * or the sanitize callback for a string. Numbers are cast to float in
+	 * register().
 	 *
-	 * @var array<string, array{type: string, sanitize: string, max?: int}>
+	 * @var array<string, array{type: string, sanitize?: string, max?: int}>
 	 */
 	private const KEYS = array(
-		'_geo_tagr_lat'     => array(
-			'type'     => 'number',
-			'sanitize' => 'floatval',
-			'max'      => 90,
+		self::KEY_LAT     => array(
+			'type' => 'number',
+			'max'  => self::MAX_LAT,
 		),
-		'_geo_tagr_lng'     => array(
-			'type'     => 'number',
-			'sanitize' => 'floatval',
-			'max'      => 180,
+		self::KEY_LNG     => array(
+			'type' => 'number',
+			'max'  => self::MAX_LNG,
 		),
-		'_geo_tagr_place'   => array(
+		self::KEY_PLACE   => array(
 			'type'     => 'string',
 			'sanitize' => 'sanitize_text_field',
 		),
-		'_geo_tagr_address' => array(
+		self::KEY_ADDRESS => array(
 			'type'     => 'string',
 			'sanitize' => 'sanitize_text_field',
 		),
 	);
 
 	/**
+	 * The four location meta keys, in the order lat, lng, place, address.
+	 *
+	 * @return string[]
+	 */
+	public static function keys(): array {
+		return array( self::KEY_LAT, self::KEY_LNG, self::KEY_PLACE, self::KEY_ADDRESS );
+	}
+
+	/**
 	 * Register all four post meta keys, and the REST read gate for each
 	 * allowed post type.
 	 */
 	public function register(): void {
-		$post_types = apply_filters( 'geo_tagr_allowed_post_types', array( 'post' ) );
-
-		foreach ( (array) $post_types as $post_type ) {
+		foreach ( Settings::allowed_post_types() as $post_type ) {
 			foreach ( self::KEYS as $key => $config ) {
 				$show_in_rest = true;
 				if ( isset( $config['max'] ) ) {
@@ -142,7 +179,7 @@ class Meta {
 			return $response;
 		}
 
-		$setting = (string) Settings::get( 'rest_location_visibility', 'private' );
+		$setting = (string) Settings::get( 'rest_location_visibility' );
 
 		foreach ( array_merge( self::GATED_COORDINATES, array( self::GATED_ADDRESS ) ) as $key ) {
 			if ( ! array_key_exists( $key, $data['meta'] ) ) {
@@ -197,10 +234,10 @@ class Meta {
 	 *   Null when the post has no geo data at all.
 	 */
 	public static function get( int $post_id ): ?array {
-		$lat     = get_post_meta( $post_id, '_geo_tagr_lat', true );
-		$lng     = get_post_meta( $post_id, '_geo_tagr_lng', true );
-		$place   = get_post_meta( $post_id, '_geo_tagr_place', true );
-		$address = get_post_meta( $post_id, '_geo_tagr_address', true );
+		$lat     = get_post_meta( $post_id, self::KEY_LAT, true );
+		$lng     = get_post_meta( $post_id, self::KEY_LNG, true );
+		$place   = get_post_meta( $post_id, self::KEY_PLACE, true );
+		$address = get_post_meta( $post_id, self::KEY_ADDRESS, true );
 
 		if ( '' === $lat && '' === $lng && '' === $place && '' === $address ) {
 			return null;

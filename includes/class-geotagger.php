@@ -23,6 +23,7 @@ class GeoTagger {
 	 */
 	public function init(): void {
 		$settings            = new Settings();
+		$settings_page       = new SettingsPage();
 		$proxy               = new GeocodeProxy();
 		$meta                = new Meta();
 		$location            = new LocationTaxonomy();
@@ -46,20 +47,22 @@ class GeoTagger {
 		add_filter( 'wp_privacy_personal_data_exporters', array( $privacy, 'register_exporter' ) );
 		add_filter( 'wp_privacy_personal_data_erasers', array( $privacy, 'register_eraser' ) );
 		add_action( 'admin_menu', array( $settings, 'register' ) );
-		add_action( 'admin_enqueue_scripts', array( $settings, 'enqueue_assets' ) );
-		add_filter( 'plugin_action_links_' . plugin_basename( GEOTAGR_PLUGIN_FILE ), array( Settings::class, 'add_action_links' ) );
+		add_action( 'admin_menu', array( $settings_page, 'register' ) );
+		add_action( 'admin_enqueue_scripts', array( $settings_page, 'enqueue_assets' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( GEOTAGR_PLUGIN_FILE ), array( SettingsPage::class, 'add_action_links' ) );
 		add_action( 'rest_api_init', array( $proxy, 'register' ) );
 
 		add_filter(
 			'geo_tagr_allowed_post_types',
-			static fn( array $types ): array => Settings::get( 'allowed_post_types', $types )
+			// phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- filter signature; the saved setting replaces the default list.
+			static fn( array $types ): array => Settings::get( 'allowed_post_types' )
 		);
 
 		add_action( 'init', array( $meta, 'register' ) );
 		add_action(
 			'init',
 			static function () use ( $location ): void {
-				$location->register( (bool) Settings::get( 'taxonomy_public', false ) );
+				$location->register( (bool) Settings::get( 'taxonomy_public' ) );
 			}
 		);
 		add_action( 'geo_tagr_meta_saved', array( $location, 'sync' ), 10, 2 );
@@ -87,7 +90,7 @@ class GeoTagger {
 		// (e.g. QuickPostr's REST endpoint), including deletes (a REST write of
 		// null removes the key). Uses shutdown so all four keys are guaranteed
 		// to be saved before the sync runs.
-		$geo_keys = array( '_geo_tagr_lat', '_geo_tagr_lng', '_geo_tagr_place', '_geo_tagr_address' );
+		$geo_keys = Meta::keys();
 		$pending  = array();
 
 		$queue = static function ( $meta_id, $post_id, $meta_key ) use ( $geo_keys, &$pending ): void {

@@ -35,11 +35,6 @@ class Privacy {
 	private const BATCH = 100;
 
 	/**
-	 * The post meta keys holding a post's location.
-	 */
-	private const META_KEYS = array( '_geo_tagr_lat', '_geo_tagr_lng', '_geo_tagr_place', '_geo_tagr_address' );
-
-	/**
 	 * Location taxonomy instance, used to detach terms on erase.
 	 *
 	 * @var LocationTaxonomy
@@ -94,7 +89,7 @@ class Privacy {
 	 */
 	private function tagged_post_ids( int $user_id, int $page ): array {
 		$meta_query = array( 'relation' => 'OR' );
-		foreach ( self::META_KEYS as $key ) {
+		foreach ( Meta::keys() as $key ) {
 			$meta_query[] = array(
 				'key'     => $key,
 				'compare' => 'EXISTS',
@@ -143,10 +138,10 @@ class Privacy {
 
 		foreach ( $ids as $post_id ) {
 			$fields = array(
-				'_geo_tagr_lat'     => __( 'Latitude', 'geotagr' ),
-				'_geo_tagr_lng'     => __( 'Longitude', 'geotagr' ),
-				'_geo_tagr_place'   => __( 'Place name', 'geotagr' ),
-				'_geo_tagr_address' => __( 'Address', 'geotagr' ),
+				Meta::KEY_LAT     => __( 'Latitude', 'geotagr' ),
+				Meta::KEY_LNG     => __( 'Longitude', 'geotagr' ),
+				Meta::KEY_PLACE   => __( 'Place name', 'geotagr' ),
+				Meta::KEY_ADDRESS => __( 'Address', 'geotagr' ),
 			);
 			$data   = array(
 				array(
@@ -208,7 +203,7 @@ class Privacy {
 		foreach ( $ids as $post_id ) {
 			$term_ids = wp_get_object_terms( $post_id, LocationTaxonomy::TAXONOMY, array( 'fields' => 'ids' ) );
 
-			foreach ( self::META_KEYS as $key ) {
+			foreach ( Meta::keys() as $key ) {
 				delete_post_meta( $post_id, $key );
 			}
 			$this->location->sync( $post_id, null );

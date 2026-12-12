@@ -55,6 +55,8 @@
     "eslint-plugin-jest": "^29.17.0",
     "jest": "^30.5.0",
     "jest-environment-jsdom": "^30.5.0",
-    "leaflet": "^1.9.4"
+    "leaflet": "^1.9.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

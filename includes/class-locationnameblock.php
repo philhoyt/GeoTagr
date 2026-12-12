@@ -26,22 +26,9 @@ class LocationNameBlock {
 	 * block.json's "file:./index.js" would resolve to the raw JSX source.
 	 */
 	public function register(): void {
-		$asset_file = GEOTAGR_PLUGIN_DIR . 'build/location-name.asset.php';
-
-		if ( ! file_exists( $asset_file ) ) {
+		if ( null === Assets::register_script( 'geotagr-location-name-editor', 'location-name' ) ) {
 			return;
 		}
-
-		$asset = require $asset_file;
-
-		wp_register_script(
-			'geotagr-location-name-editor',
-			GEOTAGR_PLUGIN_URL . 'build/location-name.js',
-			$asset['dependencies'],
-			$asset['version'],
-			true
-		);
-		wp_set_script_translations( 'geotagr-location-name-editor', 'geotagr', GEOTAGR_PLUGIN_DIR . 'languages' );
 
 		register_block_type_from_metadata(
 			GEOTAGR_PLUGIN_DIR . 'build/blocks/location-name',
@@ -65,7 +52,7 @@ class LocationNameBlock {
 	 */
 	public function render( array $attributes, string $content, \WP_Block $block ): string {
 		$post_id = isset( $block->context['postId'] ) ? (int) $block->context['postId'] : get_the_ID();
-		$place   = (string) get_post_meta( (int) $post_id, '_geo_tagr_place', true );
+		$place   = (string) get_post_meta( (int) $post_id, Meta::KEY_PLACE, true );
 
 		if ( '' === $place ) {
 			return '';

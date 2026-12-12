@@ -28,9 +28,8 @@ class BlockEditor {
 			return;
 		}
 
-		$post_type     = get_post_type();
-		$allowed_types = apply_filters( 'geo_tagr_allowed_post_types', array( 'post' ) );
-		if ( $post_type && ! in_array( $post_type, (array) $allowed_types, true ) ) {
+		$post_type = get_post_type();
+		if ( $post_type && ! in_array( $post_type, Settings::allowed_post_types(), true ) ) {
 			return;
 		}
 
@@ -39,39 +38,12 @@ class BlockEditor {
 			return;
 		}
 
-		$asset_file = GEOTAGR_PLUGIN_DIR . 'build/classic.asset.php';
-
-		if ( ! file_exists( $asset_file ) ) {
+		if ( null === Assets::register_script( 'geo-tagr-classic', 'classic' ) ) {
 			return;
 		}
 
-		$asset = require $asset_file;
-
-		wp_enqueue_script(
-			'geo-tagr-classic',
-			GEOTAGR_PLUGIN_URL . 'build/classic.js',
-			$asset['dependencies'],
-			$asset['version'],
-			true
-		);
-		wp_set_script_translations( 'geo-tagr-classic', 'geotagr', GEOTAGR_PLUGIN_DIR . 'languages' );
-
-		$provider = Settings::get( 'geocoding_provider', 'nominatim' );
-		$api_key  = (string) Settings::get( 'geocoding_api_key', '' );
-		wp_add_inline_script(
-			'geo-tagr-classic',
-			'window.geoTagrData = ' . wp_json_encode(
-				array(
-					'version'           => GEOTAGR_VERSION,
-					'geocodingProvider' => $provider,
-					'geocodingApiKey'   => 'google' !== $provider ? $api_key : '',
-					'geocodingHasKey'   => '' !== $api_key,
-					'proxyUrl'          => rest_url( 'geotagr/v1/geocode' ),
-					'nonce'             => wp_create_nonce( 'wp_rest' ),
-				)
-			) . ';',
-			'before'
-		);
+		wp_enqueue_script( 'geo-tagr-classic' );
+		$this->add_inline_data( 'geo-tagr-classic' );
 	}
 
 	/**
@@ -80,47 +52,47 @@ class BlockEditor {
 	public function enqueue(): void {
 		// Only on post-editor screens for enabled post types — not the Site
 		// Editor, widgets screen, or post types GeoTagr is not enabled for.
-		$screen        = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-		$allowed_types = (array) apply_filters( 'geo_tagr_allowed_post_types', array( 'post' ) );
-		if ( ! $screen || ! $screen->is_block_editor() || ! in_array( $screen->post_type, $allowed_types, true ) ) {
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		if ( ! $screen || ! $screen->is_block_editor() || ! in_array( $screen->post_type, Settings::allowed_post_types(), true ) ) {
 			return;
 		}
 
-		$asset_file = GEOTAGR_PLUGIN_DIR . 'build/panel.asset.php';
-
-		if ( ! file_exists( $asset_file ) ) {
+		$asset = Assets::register_script( 'geo-tagr-panel', 'panel' );
+		if ( null === $asset ) {
 			return;
 		}
 
-		$asset = require $asset_file;
-
-		wp_enqueue_script(
-			'geo-tagr-panel',
-			GEOTAGR_PLUGIN_URL . 'build/panel.js',
-			$asset['dependencies'],
-			$asset['version'],
-			true
-		);
-		wp_set_script_translations( 'geo-tagr-panel', 'geotagr', GEOTAGR_PLUGIN_DIR . 'languages' );
-
+		wp_enqueue_script( 'geo-tagr-panel' );
 		wp_enqueue_style(
 			'geo-tagr-panel',
 			GEOTAGR_PLUGIN_URL . 'build/panel.css',
 			array(),
 			$asset['version']
 		);
+		$this->add_inline_data( 'geo-tagr-panel' );
+	}
 
-		$provider = Settings::get( 'geocoding_provider', 'nominatim' );
-		$api_key  = (string) Settings::get( 'geocoding_api_key', '' );
+	/**
+	 * Print window.geoTagrData before a script, for src/geocoding.js.
+	 *
+	 * A Google key is withheld: Google is called through the server-side
+	 * proxy, so the browser only learns whether a key is saved. A Mapbox
+	 * token is sent because the browser calls Mapbox directly.
+	 *
+	 * @param string $handle Script handle the data is printed before.
+	 */
+	private function add_inline_data( string $handle ): void {
+		$provider = Settings::get( 'geocoding_provider' );
+
 		wp_add_inline_script(
-			'geo-tagr-panel',
+			$handle,
 			'window.geoTagrData = ' . wp_json_encode(
 				array(
 					'version'           => GEOTAGR_VERSION,
 					'geocodingProvider' => $provider,
-					'geocodingApiKey'   => 'google' !== $provider ? $api_key : '',
-					'geocodingHasKey'   => '' !== $api_key,
-					'proxyUrl'          => rest_url( 'geotagr/v1/geocode' ),
+					'geocodingApiKey'   => 'google' !== $provider ? (string) Settings::get( 'geocoding_api_key' ) : '',
+					'geocodingHasKey'   => Settings::has_api_key(),
+					'proxyUrl'          => GeocodeProxy::url(),
 					'nonce'             => wp_create_nonce( 'wp_rest' ),
 				)
 			) . ';',

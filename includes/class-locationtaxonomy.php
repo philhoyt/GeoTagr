@@ -28,11 +28,9 @@ class LocationTaxonomy {
 	 *                        When true, shows in admin UI, nav menus, and REST API.
 	 */
 	public function register( bool $is_public = false ): void {
-		$post_types = apply_filters( 'geo_tagr_allowed_post_types', array( 'post' ) );
-
 		register_taxonomy(
 			self::TAXONOMY,
-			(array) $post_types,
+			Settings::allowed_post_types(),
 			array(
 				'labels'             => array(
 					'name'          => __( 'Geo Tags', 'geotagr' ),
@@ -66,7 +64,7 @@ class LocationTaxonomy {
 			)
 		);
 
-		foreach ( array( '_geo_tagr_lat', '_geo_tagr_lng' ) as $key ) {
+		foreach ( array( Meta::KEY_LAT, Meta::KEY_LNG ) as $key ) {
 			register_term_meta(
 				self::TAXONOMY,
 				$key,
@@ -78,7 +76,7 @@ class LocationTaxonomy {
 			);
 		}
 
-		foreach ( array( '_geo_tagr_place', '_geo_tagr_address' ) as $key ) {
+		foreach ( array( Meta::KEY_PLACE, Meta::KEY_ADDRESS ) as $key ) {
 			register_term_meta(
 				self::TAXONOMY,
 				$key,
@@ -166,10 +164,10 @@ class LocationTaxonomy {
 			}
 		}
 
-		update_term_meta( $term->term_id, '_geo_tagr_lat', $meta['lat'] );
-		update_term_meta( $term->term_id, '_geo_tagr_lng', $meta['lng'] );
-		update_term_meta( $term->term_id, '_geo_tagr_place', $meta['place'] );
-		update_term_meta( $term->term_id, '_geo_tagr_address', $meta['address'] );
+		update_term_meta( $term->term_id, Meta::KEY_LAT, $meta['lat'] );
+		update_term_meta( $term->term_id, Meta::KEY_LNG, $meta['lng'] );
+		update_term_meta( $term->term_id, Meta::KEY_PLACE, $meta['place'] );
+		update_term_meta( $term->term_id, Meta::KEY_ADDRESS, $meta['address'] );
 
 		wp_set_object_terms( $post_id, $term->term_id, self::TAXONOMY );
 

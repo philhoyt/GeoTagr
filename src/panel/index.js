@@ -4,11 +4,12 @@ import { useSelect } from '@wordpress/data';
 import { useEntityProp } from '@wordpress/core-data';
 import { TextControl, Button, Notice, Spinner } from '@wordpress/components';
 import { useState, useEffect, useRef, useCallback } from '@wordpress/element';
-import { __, sprintf } from '@wordpress/i18n';
-import { speak } from '@wordpress/a11y';
+import { __ } from '@wordpress/i18n';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { geocodeForward, geocodeReverse } from '../geocoding';
+import { announceResult } from '../announce';
+import { LAT_KEY, LNG_KEY, PLACE_KEY, ADDRESS_KEY } from '../meta-keys';
 
 // Fix Leaflet's broken default icon path when bundled with webpack.
 delete L.Icon.Default.prototype._getIconUrl;
@@ -23,13 +24,14 @@ L.Icon.Default.mergeOptions({
 		.href,
 });
 
-const LAT_KEY = '_geo_tagr_lat';
-const LNG_KEY = '_geo_tagr_lng';
-const PLACE_KEY = '_geo_tagr_place';
-const ADDRESS_KEY = '_geo_tagr_address';
-
 /** Stored precision: 5 decimals ≈ 1 m, more than the taxonomy's 4 needs. */
 const COORD_PRECISION = 1e5;
+
+/** Map zoom once a location is set: roughly city level. */
+const LOCATED_ZOOM = 12;
+
+/** Map zoom with no location: the whole world. */
+const WORLD_ZOOM = 2;
 
 function toNumber(value) {
 	const n = typeof value === 'number' ? value : parseFloat(value);
@@ -40,20 +42,14 @@ function roundCoord(value) {
 	return Math.round(value * COORD_PRECISION) / COORD_PRECISION;
 }
 
-function announceResult(result) {
-	const label = result.name || result.address;
-	if (label) {
-		speak(
-			sprintf(
-				/* translators: %s: place name or address. */
-				__('Location found: %s', 'geotagr'),
-				label
-			)
-		);
-	}
-}
-
-function GeoTagrPanel() {
+/**
+ * The post's location meta, parsed, with a setter that merges partial edits.
+ *
+ * @return {{numLat: ?number, numLng: ?number, isPlaceholder: boolean, hasCoords: boolean, place: string, address: string, updateMeta: (patch: Object) => void}}
+ *   Parsed coordinates (null when unset), whether they are core's 0,0
+ *   placeholder for unset numbers, the place and address, and updateMeta().
+ */
+function useGeoMeta() {
 	const postType = useSelect(
 		(select) => select('core/editor').getCurrentPostType(),
 		[]
@@ -72,10 +68,6 @@ function GeoTagrPanel() {
 	const numLng = toNumber(stored[LNG_KEY]);
 	// Core returns 0 for an unset number meta, so 0,0 means "no location".
 	const isPlaceholder = numLat === 0 && numLng === 0;
-	const hasCoords = numLat !== null && numLng !== null && !isPlaceholder;
-
-	const place = stored[PLACE_KEY] ?? '';
-	const address = stored[ADDRESS_KEY] ?? '';
 
 	/**
 	 * Merge a partial change into the post's meta edits.
@@ -105,9 +97,29 @@ function GeoTagrPanel() {
 		[setMeta]
 	);
 
-	const [error, setError] = useState('');
-	const [loading, setLoading] = useState(false);
+	return {
+		numLat,
+		numLng,
+		isPlaceholder,
+		hasCoords: numLat !== null && numLng !== null && !isPlaceholder,
+		place: stored[PLACE_KEY] ?? '',
+		address: stored[ADDRESS_KEY] ?? '',
+		updateMeta,
+	};
+}
 
+/**
+ * A Leaflet preview map that follows the coordinates.
+ *
+ * The map is created once, when the container mounts, and removed on
+ * unmount; later coordinate changes move the view and the marker.
+ *
+ * @param {?number} numLat    Latitude.
+ * @param {?number} numLng    Longitude.
+ * @param {boolean} hasCoords Whether the coordinates are a real location.
+ * @return {(node: ?HTMLElement) => void} Ref callback for the map container.
+ */
+function useLeafletMap(numLat, numLng, hasCoords) {
 	const mapInstanceRef = useRef(null);
 	const markerRef = useRef(null);
 
@@ -117,7 +129,7 @@ function GeoTagrPanel() {
 		}
 		const map = L.map(node, { zoomControl: true }).setView(
 			hasCoords ? [numLat, numLng] : [0, 0],
-			hasCoords ? 12 : 2
+			hasCoords ? LOCATED_ZOOM : WORLD_ZOOM
 		);
 		L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 			attribution:
@@ -137,7 +149,7 @@ function GeoTagrPanel() {
 		if (!map || !hasCoords) {
 			return;
 		}
-		map.setView([numLat, numLng], 12);
+		map.setView([numLat, numLng], LOCATED_ZOOM);
 		if (markerRef.current) {
 			markerRef.current.setLatLng([numLat, numLng]);
 		} else {
@@ -155,7 +167,22 @@ function GeoTagrPanel() {
 		};
 	}, []);
 
-	function handleUseMyLocation() {
+	return mapContainerRef;
+}
+
+/**
+ * The two lookups, with their shared loading and error state.
+ *
+ * @param {(patch: Object) => void} updateMeta Meta setter from useGeoMeta().
+ * @return {{error: string, setError: (message: string) => void, loading: boolean, detectLocation: () => void, searchAddress: (address: string) => void}}
+ *   detectLocation() stores the rounded device position, then its names;
+ *   searchAddress() stores all four values for an address.
+ */
+function useGeoLookup(updateMeta) {
+	const [error, setError] = useState('');
+	const [loading, setLoading] = useState(false);
+
+	function detectLocation() {
 		if (!navigator.geolocation) {
 			setError(
 				__('Geolocation is not supported by your browser.', 'geotagr')
@@ -192,7 +219,7 @@ function GeoTagrPanel() {
 		);
 	}
 
-	function handleSearchOnAddress() {
+	function searchAddress(address) {
 		if (!address?.trim()) {
 			setError(__('Enter an address to search.', 'geotagr'));
 			return;
@@ -223,6 +250,88 @@ function GeoTagrPanel() {
 			.finally(() => setLoading(false));
 	}
 
+	return { error, setError, loading, detectLocation, searchAddress };
+}
+
+/**
+ * "Use my location" and "Search on Address", disabled while a lookup runs.
+ *
+ * @param {Object}     props
+ * @param {boolean}    props.loading         Whether a lookup is running.
+ * @param {() => void} props.onUseMyLocation Starts the device lookup.
+ * @param {() => void} props.onSearch        Starts the address lookup.
+ */
+function LookupButtons({ loading, onUseMyLocation, onSearch }) {
+	return (
+		<div className="geo-tagr-actions">
+			<Button
+				__next40pxDefaultSize
+				variant="secondary"
+				onClick={onUseMyLocation}
+				disabled={loading}
+				accessibleWhenDisabled
+			>
+				{loading ? (
+					<>
+						<Spinner />
+						{__('Working…', 'geotagr')}
+					</>
+				) : (
+					__('Use my location', 'geotagr')
+				)}
+			</Button>
+			<Button
+				__next40pxDefaultSize
+				variant="secondary"
+				onClick={onSearch}
+				disabled={loading}
+				accessibleWhenDisabled
+			>
+				{__('Search on Address', 'geotagr')}
+			</Button>
+		</div>
+	);
+}
+
+/**
+ * The map container and its screen-reader note.
+ *
+ * @param {Object}                       props
+ * @param {(node: ?HTMLElement) => void} props.containerRef Ref callback from useLeafletMap().
+ */
+function MapPreview({ containerRef }) {
+	return (
+		<>
+			<div
+				ref={containerRef}
+				className="geo-tagr-map"
+				role="region"
+				aria-label={__('Location map preview', 'geotagr')}
+			/>
+			<p className="screen-reader-text">
+				{__(
+					'The map is a visual preview only. Use the Latitude and Longitude fields above to set the location.',
+					'geotagr'
+				)}
+			</p>
+		</>
+	);
+}
+
+function GeoTagrPanel() {
+	const {
+		numLat,
+		numLng,
+		isPlaceholder,
+		hasCoords,
+		place,
+		address,
+		updateMeta,
+	} = useGeoMeta();
+	const mapContainerRef = useLeafletMap(numLat, numLng, hasCoords);
+	const { error, setError, loading, detectLocation, searchAddress } =
+		useGeoLookup(updateMeta);
+
 	/**
 	 * Build the onChange handler for a coordinate field.
 	 *
@@ -230,7 +339,7 @@ function GeoTagrPanel() {
 	 * would fail REST schema validation for a number and block the save).
 	 *
 	 * @param {string} key Meta key.
-	 * @return {Function} Change handler.
+	 * @return {(value: string) => void} Change handler.
 	 */
 	function onCoordChange(key) {
 		return (value) => {
@@ -266,33 +375,11 @@ function GeoTagrPanel() {
 				placeholder={__('Enter an address…', 'geotagr')}
 			/>
 
-			<div className="geo-tagr-actions">
-				<Button
-					__next40pxDefaultSize
-					variant="secondary"
-					onClick={handleUseMyLocation}
-					disabled={loading}
-					accessibleWhenDisabled
-				>
-					{loading ? (
-						<>
-							<Spinner />
-							{__('Working…', 'geotagr')}
-						</>
-					) : (
-						__('Use my location', 'geotagr')
-					)}
-				</Button>
-				<Button
-					__next40pxDefaultSize
-					variant="secondary"
-					onClick={handleSearchOnAddress}
-					disabled={loading}
-					accessibleWhenDisabled
-				>
-					{__('Search on Address', 'geotagr')}
-				</Button>
-			</div>
+			<LookupButtons
+				loading={loading}
+				onUseMyLocation={detectLocation}
+				onSearch={() => searchAddress(address)}
+			/>
 
 			<div className="geo-tagr-fields">
 				<TextControl
@@ -322,18 +409,7 @@ function GeoTagrPanel() {
 				/>
 			</div>
 
-			<div
-				ref={mapContainerRef}
-				className="geo-tagr-map"
-				role="region"
-				aria-label={__('Location map preview', 'geotagr')}
-			/>
-			<p className="screen-reader-text">
-				{__(
-					'The map is a visual preview only. Use the Latitude and Longitude fields above to set the location.',
-					'geotagr'
-				)}
-			</p>
+			<MapPreview containerRef={mapContainerRef} />
 		</PluginDocumentSettingPanel>
 	);
 }

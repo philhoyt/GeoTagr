@@ -14,18 +14,15 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
 
+// Meta::keys() names the post meta to delete; the class needs nothing else
+// from the plugin to load.
+require_once __DIR__ . '/includes/class-meta.php';
+
 /**
  * Delete GeoTagr post meta, location terms, and options for the current site.
  */
 function geotagr_uninstall_site(): void {
-	$meta_keys = array(
-		'_geo_tagr_lat',
-		'_geo_tagr_lng',
-		'_geo_tagr_place',
-		'_geo_tagr_address',
-	);
-
-	foreach ( $meta_keys as $key ) {
+	foreach ( \GeoTagr\Meta::keys() as $key ) {
 		delete_post_meta_by_key( $key );
 	}
 
