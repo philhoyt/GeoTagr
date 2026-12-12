@@ -3,35 +3,15 @@ import { PluginDocumentSettingPanel } from '@wordpress/editor';
 import { useSelect } from '@wordpress/data';
 import { useEntityProp } from '@wordpress/core-data';
 import { TextControl, Button, Notice, Spinner } from '@wordpress/components';
-import { useState, useEffect, useRef, useCallback } from '@wordpress/element';
+import { useState, useRef, useCallback } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
 import { geocodeForward, geocodeReverse } from '../geocoding';
 import { announceResult } from '../announce';
 import { LAT_KEY, LNG_KEY, PLACE_KEY, ADDRESS_KEY } from '../meta-keys';
-
-// Fix Leaflet's broken default icon path when bundled with webpack.
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-	iconRetinaUrl: new URL(
-		'leaflet/dist/images/marker-icon-2x.png',
-		import.meta.url
-	).href,
-	iconUrl: new URL('leaflet/dist/images/marker-icon.png', import.meta.url)
-		.href,
-	shadowUrl: new URL('leaflet/dist/images/marker-shadow.png', import.meta.url)
-		.href,
-});
+import useLocationMap from './useLocationMap';
 
 /** Stored precision: 5 decimals ≈ 1 m, more than the taxonomy's 4 needs. */
 const COORD_PRECISION = 1e5;
-
-/** Map zoom once a location is set: roughly city level. */
-const LOCATED_ZOOM = 12;
-
-/** Map zoom with no location: the whole world. */
-const WORLD_ZOOM = 2;
 
 function toNumber(value) {
 	const n = typeof value === 'number' ? value : parseFloat(value);
@@ -106,68 +86,6 @@ function useGeoMeta() {
 		address: stored[ADDRESS_KEY] ?? '',
 		updateMeta,
 	};
-}
-
-/**
- * A Leaflet preview map that follows the coordinates.
- *
- * The map is created once, when the container mounts, and removed on
- * unmount; later coordinate changes move the view and the marker.
- *
- * @param {?number} numLat    Latitude.
- * @param {?number} numLng    Longitude.
- * @param {boolean} hasCoords Whether the coordinates are a real location.
- * @return {(node: ?HTMLElement) => void} Ref callback for the map container.
- */
-function useLeafletMap(numLat, numLng, hasCoords) {
-	const mapInstanceRef = useRef(null);
-	const markerRef = useRef(null);
-
-	const mapContainerRef = useCallback((node) => {
-		if (!node || mapInstanceRef.current) {
-			return;
-		}
-		const map = L.map(node, { zoomControl: true }).setView(
-			hasCoords ? [numLat, numLng] : [0, 0],
-			hasCoords ? LOCATED_ZOOM : WORLD_ZOOM
-		);
-		L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-			attribution:
-				'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-			maxZoom: 19,
-		}).addTo(map);
-
-		if (hasCoords) {
-			markerRef.current = L.marker([numLat, numLng]).addTo(map);
-		}
-
-		mapInstanceRef.current = map;
-	}, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-	useEffect(() => {
-		const map = mapInstanceRef.current;
-		if (!map || !hasCoords) {
-			return;
-		}
-		map.setView([numLat, numLng], LOCATED_ZOOM);
-		if (markerRef.current) {
-			markerRef.current.setLatLng([numLat, numLng]);
-		} else {
-			markerRef.current = L.marker([numLat, numLng]).addTo(map);
-		}
-	}, [numLat, numLng, hasCoords]);
-
-	useEffect(() => {
-		return () => {
-			if (mapInstanceRef.current) {
-				mapInstanceRef.current.remove();
-				mapInstanceRef.current = null;
-				markerRef.current = null;
-			}
-		};
-	}, []);
-
-	return mapContainerRef;
 }
 
 /**
@@ -297,7 +215,7 @@ function LookupButtons({ loading, onUseMyLocation, onSearch }) {
  * The map container and its screen-reader note.
  *
  * @param {Object}                       props
- * @param {(node: ?HTMLElement) => void} props.containerRef Ref callback from useLeafletMap().
+ * @param {(node: ?HTMLElement) => void} props.containerRef Ref callback from useLocationMap().
  */
 function MapPreview({ containerRef }) {
 	return (
@@ -328,7 +246,11 @@ function GeoTagrPanel() {
 		address,
 		updateMeta,
 	} = useGeoMeta();
-	const mapContainerRef = useLeafletMap(numLat, numLng, hasCoords);
+	const { containerRef: mapContainerRef } = useLocationMap({
+		lat: numLat,
+		lng: numLng,
+		hasPoint: hasCoords,
+	});
 	const { error, setError, loading, detectLocation, searchAddress } =
 		useGeoLookup(updateMeta);
 

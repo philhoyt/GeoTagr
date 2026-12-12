@@ -55,13 +55,26 @@ jest.mock('@wordpress/components', () => ({
 }));
 jest.mock('@wordpress/a11y', () => ({ speak: jest.fn() }));
 jest.mock('../geocoding', () => ({
+	config: () => ({ provider: 'nominatim' }),
 	geocodeForward: jest.fn(),
 	geocodeReverse: jest.fn(),
 }));
 jest.mock('leaflet', () => {
-	const marker = { addTo: jest.fn(), setLatLng: jest.fn() };
+	const marker = {
+		addTo: jest.fn(),
+		setLatLng: jest.fn(),
+		on: jest.fn(),
+		remove: jest.fn(),
+	};
 	marker.addTo.mockReturnValue(marker);
-	const map = { setView: jest.fn(), remove: jest.fn() };
+	const map = {
+		setView: jest.fn(),
+		remove: jest.fn(),
+		on: jest.fn(),
+		getZoom: () => 12,
+		getBounds: () => ({ contains: () => false }),
+		invalidateSize: jest.fn(),
+	};
 	map.setView.mockReturnValue(map);
 	return {
 		__esModule: true,
@@ -81,10 +94,11 @@ require('./index');
 let container;
 let root;
 
-function mount(meta) {
+async function mount(meta) {
 	mockInitialMeta = meta;
 	const Panel = mockRender;
-	act(() => root.render(<Panel />));
+	// Async act: the map is created behind a promise.
+	await act(async () => root.render(<Panel />));
 }
 
 const field = (label) => container.querySelector(`[aria-label="${label}"]`);
@@ -133,8 +147,8 @@ afterEach(() => {
 });
 
 describe('GeoTagrPanel fields', () => {
-	it('shows stored values and hides the 0,0 placeholder', () => {
-		mount({
+	it('shows stored values and hides the 0,0 placeholder', async () => {
+		await mount({
 			_geo_tagr_lat: 0,
 			_geo_tagr_lng: 0,
 			_geo_tagr_place: 'Cafe',
@@ -148,16 +162,22 @@ describe('GeoTagrPanel fields', () => {
 		expect(L.marker).not.toHaveBeenCalled();
 	});
 
-	it('editing a text field never persists the placeholder', () => {
-		mount({ _geo_tagr_lat: 0, _geo_tagr_lng: 0, _geo_tagr_place: '' });
+	it('editing a text field never persists the placeholder', async () => {
+		await mount({
+			_geo_tagr_lat: 0,
+			_geo_tagr_lng: 0,
+			_geo_tagr_place: '',
+		});
 		type('Place name', 'Corner');
 		expect(mockMetaEdits).toEqual([{ _geo_tagr_place: 'Corner' }]);
 	});
 
-	it('a cleared coordinate sends null and a typed one a number', () => {
-		mount({ _geo_tagr_lat: 41.5, _geo_tagr_lng: -81.7 });
+	it('a cleared coordinate sends null and a typed one a number', async () => {
+		await mount({ _geo_tagr_lat: 41.5, _geo_tagr_lng: -81.7 });
 		expect(L._map.setView).toHaveBeenCalledWith([41.5, -81.7], 12);
-		expect(L.marker).toHaveBeenCalledWith([41.5, -81.7]);
+		expect(L.marker).toHaveBeenCalledWith([41.5, -81.7], {
+			draggable: false,
+		});
 
 		type('Latitude', '');
 		expect(mockMetaEdits[0]).toEqual({
@@ -168,13 +188,17 @@ describe('GeoTagrPanel fields', () => {
 		type('Latitude', '40.25');
 		expect(mockMetaEdits[1]._geo_tagr_lat).toBe(40.25);
 		expect(L._map.setView).toHaveBeenLastCalledWith([40.25, -81.7], 12);
-		expect(L._marker.setLatLng).toHaveBeenLastCalledWith([40.25, -81.7]);
+		// Clearing the latitude removed the marker, so a new one is placed.
+		expect(L._marker.remove).toHaveBeenCalled();
+		expect(L.marker).toHaveBeenLastCalledWith([40.25, -81.7], {
+			draggable: false,
+		});
 	});
 });
 
 describe('GeoTagrPanel lookups', () => {
 	it('Search on Address asks for an address first', async () => {
-		mount({});
+		await mount({});
 		await click('Search on Address');
 		expect(container.querySelector('[role="alert"]').textContent).toBe(
 			'Enter an address to search.'
@@ -189,7 +213,7 @@ describe('GeoTagrPanel lookups', () => {
 			name: 'Cafe',
 			address: '1 Main St, Cleveland',
 		});
-		mount({ _geo_tagr_address: '1 main' });
+		await mount({ _geo_tagr_address: '1 main' });
 
 		await click('Search on Address');
 
@@ -206,7 +230,7 @@ describe('GeoTagrPanel lookups', () => {
 	});
 
 	it('Search on Address reports no result and failure', async () => {
-		mount({ _geo_tagr_address: 'x' });
+		await mount({ _geo_tagr_address: 'x' });
 		geocodeForward.mockResolvedValue(null);
 		await click('Search on Address');
 		expect(container.querySelector('[role="alert"]').textContent).toBe(
@@ -229,7 +253,7 @@ describe('GeoTagrPanel lookups', () => {
 				}),
 		};
 		geocodeReverse.mockResolvedValue({ name: '', address: 'Main St' });
-		mount({ _geo_tagr_lat: 0, _geo_tagr_lng: 0 });
+		await mount({ _geo_tagr_lat: 0, _geo_tagr_lng: 0 });
 
 		await click('Use my location');
 
@@ -248,7 +272,7 @@ describe('GeoTagrPanel lookups', () => {
 	});
 
 	it('Use my location shows a geolocation error', async () => {
-		mount({});
+		await mount({});
 		await click('Use my location');
 		expect(container.querySelector('[role="alert"]').textContent).toBe(
 			'Geolocation is not supported by your browser.'
