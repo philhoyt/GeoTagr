@@ -148,8 +148,8 @@ class Metabox {
 		);
 
 		$numeric_limits = array(
-			'geo_tagr_lat' => 90.0,
-			'geo_tagr_lng' => 180.0,
+			'geo_tagr_lat' => Meta::MAX_LAT,
+			'geo_tagr_lng' => Meta::MAX_LNG,
 		);
 
 		foreach ( $fields as $input => $meta_key ) {

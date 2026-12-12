@@ -138,13 +138,13 @@ class QuickPostr {
 			'properties' => array(
 				'lat'     => array(
 					'type'    => 'number',
-					'minimum' => -90,
-					'maximum' => 90,
+					'minimum' => -Meta::MAX_LAT,
+					'maximum' => Meta::MAX_LAT,
 				),
 				'lng'     => array(
 					'type'    => 'number',
-					'minimum' => -180,
-					'maximum' => 180,
+					'minimum' => -Meta::MAX_LNG,
+					'maximum' => Meta::MAX_LNG,
 				),
 				'place'   => array( 'type' => 'string' ),
 				'address' => array( 'type' => 'string' ),

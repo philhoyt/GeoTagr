@@ -110,11 +110,11 @@ class GeocodeProxy {
 					),
 					'lat'   => array(
 						'type'              => 'number',
-						'validate_callback' => static fn( $v ): bool => is_numeric( $v ) && abs( (float) $v ) <= 90,
+						'validate_callback' => static fn( $v ): bool => is_numeric( $v ) && abs( (float) $v ) <= Meta::MAX_LAT,
 					),
 					'lng'   => array(
 						'type'              => 'number',
-						'validate_callback' => static fn( $v ): bool => is_numeric( $v ) && abs( (float) $v ) <= 180,
+						'validate_callback' => static fn( $v ): bool => is_numeric( $v ) && abs( (float) $v ) <= Meta::MAX_LNG,
 					),
 				),
 			)

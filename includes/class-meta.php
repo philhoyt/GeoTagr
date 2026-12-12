@@ -39,6 +39,16 @@ class Meta {
 	public const KEY_ADDRESS = '_geo_tagr_address';
 
 	/**
+	 * Largest absolute latitude, in degrees.
+	 */
+	public const MAX_LAT = 90;
+
+	/**
+	 * Largest absolute longitude, in degrees.
+	 */
+	public const MAX_LNG = 180;
+
+	/**
 	 * Decimal places kept in `rounded` mode for REST readers who cannot edit the post (≈110 m).
 	 */
 	public const PUBLIC_PRECISION = 3;
@@ -72,11 +82,11 @@ class Meta {
 	private const KEYS = array(
 		self::KEY_LAT     => array(
 			'type' => 'number',
-			'max'  => 90,
+			'max'  => self::MAX_LAT,
 		),
 		self::KEY_LNG     => array(
 			'type' => 'number',
-			'max'  => 180,
+			'max'  => self::MAX_LNG,
 		),
 		self::KEY_PLACE   => array(
 			'type'     => 'string',
