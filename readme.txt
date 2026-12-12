@@ -14,7 +14,7 @@ Attaches coordinates, a place name and an address to posts, with a map in the ed
 
 GeoTagr stores latitude, longitude, a place name and a formatted address on posts of the post types you enable. Editors set the location from a sidebar panel in the block editor or a metabox in the classic editor. Both show a Leaflet map; you can search for an address, click the map, or type coordinates, and the plugin fills in the rest by geocoding.
 
-Geocoding uses one of three providers, chosen under Settings > GeoTagr: OpenStreetMap Nominatim (default, no key needed), Google Maps Platform or Mapbox. Google and Mapbox need an API key and return better place names for businesses and landmarks.
+Geocoding uses one of two providers, chosen under Settings > GeoTagr: OpenStreetMap Nominatim (default, no key needed) or Google Maps Platform. Google needs an API key and returns better place names for businesses and landmarks.
 
 Each post with a location also gets a term in a `geo_tagr_location` taxonomy, kept in sync on save. The taxonomy is hidden by default; a setting makes it public so you can build location archives.
 
@@ -33,7 +33,6 @@ GeoTagr sends data to third-party services only when an editor looks up a locati
 * OpenStreetMap Nominatim (default provider): the address or coordinates being looked up are sent from the editor's browser to nominatim.openstreetmap.org, which also receives the browser's IP address. [Usage policy](https://operations.osmfoundation.org/policies/nominatim/), [privacy policy](https://wiki.osmfoundation.org/wiki/Privacy_Policy).
 * OpenStreetMap tiles: the editor's map preview loads tiles from tile.openstreetmap.org, which receives the browser's IP address. [Tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
 * Google Maps Platform (optional): lookups are sent from your server to places.googleapis.com and maps.googleapis.com with your API key. The editor's browser never contacts Google. [Terms](https://cloud.google.com/maps-platform/terms), [privacy policy](https://policies.google.com/privacy).
-* Mapbox (optional): lookups are sent from the editor's browser to api.mapbox.com with your public access token. [Terms](https://www.mapbox.com/legal/tos), [privacy policy](https://www.mapbox.com/legal/privacy).
 
 Suggested privacy policy text is added under Settings > Privacy > Policy Guide.
 

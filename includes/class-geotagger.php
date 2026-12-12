@@ -44,6 +44,8 @@ class GeoTagger {
 		);
 
 		add_action( 'admin_init', array( Settings::class, 'add_privacy_policy_content' ) );
+		add_action( 'admin_init', array( Settings::class, 'migrate_removed_mapbox' ) );
+		add_action( 'admin_notices', array( Settings::class, 'mapbox_removed_notice' ) );
 		add_filter( 'wp_privacy_personal_data_exporters', array( $privacy, 'register_exporter' ) );
 		add_filter( 'wp_privacy_personal_data_erasers', array( $privacy, 'register_eraser' ) );
 		add_action( 'admin_menu', array( $settings, 'register' ) );

@@ -37,11 +37,16 @@ class Settings {
 	public const FLUSH_FLAG = 'geotagr_flush_rewrite';
 
 	/**
+	 * Option flag set when a Mapbox setting was switched to Nominatim.
+	 */
+	public const MAPBOX_NOTICE_FLAG = 'geotagr_mapbox_removed_notice';
+
+	/**
 	 * Geocoding providers that accept an API key.
 	 *
 	 * @var string[]
 	 */
-	private const KEYED_PROVIDERS = array( 'google', 'mapbox' );
+	private const KEYED_PROVIDERS = array( 'google' );
 
 	/**
 	 * Valid rest_location_visibility values (see Meta::gate_rest_response()).
@@ -89,7 +94,13 @@ class Settings {
 
 		$content  = '<p class="privacy-policy-tutorial">' . esc_html__( 'GeoTagr attaches a location to posts. Review this text and adjust it for the geocoding provider you use.', 'geotagr' ) . '</p>';
 		$content .= '<p>' . esc_html__( 'For posts that have been tagged with a location, this site stores latitude and longitude coordinates, a place name, and a formatted address with the post. These values may be visible to anyone who can read the post and are available through the site\'s REST API. A location term containing the same coordinates is also created for grouping posts by place.', 'geotagr' ) . '</p>';
-		$content .= '<p>' . esc_html__( 'When an editor looks up a location, the address or coordinates they enter are sent to a third-party geocoding service, which also receives the editor\'s IP address when called from the browser. Depending on configuration this is OpenStreetMap Nominatim (openstreetmap.org), Mapbox (mapbox.com), or Google Maps Platform (google.com); the Google service is called from this server rather than the browser. The editor\'s map preview loads map tiles from OpenStreetMap, which receives the editor\'s IP address. No visitor data is sent to these services.', 'geotagr' ) . '</p>';
+		$content .= '<p>' . esc_html__( 'When an editor uses "Use my location", their browser asks for permission and then shares the device\'s current position with the editor screen. Depending on the browser and operating system, the device may ask its own location service (for example Google, Apple or Microsoft) to work out that position. If the editor accepts the result, the coordinates are saved with the post as described above.', 'geotagr' ) . '</p>';
+		$content .= '<p>' . esc_html__( 'To turn a search or a position into an address, GeoTagr sends the search text, or the coordinates, to a geocoding service. Which service receives it depends on the provider chosen in GeoTagr\'s settings:', 'geotagr' ) . '</p>';
+		$content .= '<ul>';
+		$content .= '<li>' . esc_html__( 'OpenStreetMap Nominatim (the default, run by the OpenStreetMap Foundation, openstreetmap.org): called directly from the editor\'s browser, so it receives the search text or coordinates, the editor\'s IP address, browser details and the address of the page making the request.', 'geotagr' ) . '</li>';
+		$content .= '<li>' . esc_html__( 'Google Maps Platform (google.com): called from this site\'s server, not the browser, so Google receives the search text or coordinates and this site\'s address, but not the editor\'s IP address. Results are kept in this site\'s cache for up to one day.', 'geotagr' ) . '</li>';
+		$content .= '</ul>';
+		$content .= '<p>' . esc_html__( 'If Google is selected but has no API key saved, OpenStreetMap Nominatim is used instead. The editor\'s map preview loads map tiles from OpenStreetMap, which receives the editor\'s IP address. These requests happen only while an editor is working on a post; visitors to the site do not send any data to these services.', 'geotagr' ) . '</p>';
 
 		wp_add_privacy_policy_content( __( 'GeoTagr', 'geotagr' ), wp_kses_post( $content ) );
 	}
@@ -156,19 +167,62 @@ class Settings {
 	 * The geocoding provider a caller should actually use.
 	 *
 	 * A keyed provider without a saved key falls back to Nominatim, as does
-	 * Mapbox for a caller that cannot call it. src/geocoding.js config()
-	 * makes the same choice in the browser.
+	 * any value that is no longer a provider (such as `mapbox`, removed in
+	 * 0.13.0). src/geocoding.js config() makes the same choice in the browser.
 	 *
-	 * @param bool $supports_mapbox Whether the caller can call Mapbox directly.
-	 * @return string 'nominatim', 'google' or 'mapbox'.
+	 * @return string 'nominatim' or 'google'.
 	 */
-	public static function effective_provider( bool $supports_mapbox = true ): string {
+	public static function effective_provider(): string {
 		$provider = (string) self::get( 'geocoding_provider' );
-		$usable   = in_array( $provider, self::KEYED_PROVIDERS, true )
-			&& self::has_api_key()
-			&& ( $supports_mapbox || 'mapbox' !== $provider );
+		$usable   = in_array( $provider, self::KEYED_PROVIDERS, true ) && self::has_api_key();
 
 		return $usable ? $provider : 'nominatim';
+	}
+
+	/**
+	 * Switch a site still set to the removed Mapbox provider to Nominatim.
+	 *
+	 * Clears the saved Mapbox token too, so it is never sent to Google if
+	 * the site later picks Google. Flags a one-time admin notice.
+	 *
+	 * Hooked to admin_init.
+	 *
+	 * @since 0.13.0
+	 */
+	public static function migrate_removed_mapbox(): void {
+		$option = get_option( self::OPTION );
+
+		if ( ! is_array( $option ) || 'mapbox' !== ( $option['geocoding_provider'] ?? '' ) ) {
+			return;
+		}
+
+		$option['geocoding_provider'] = 'nominatim';
+		$option['geocoding_api_key']  = '';
+		update_option( self::OPTION, $option );
+		update_option( self::MAPBOX_NOTICE_FLAG, 1, false );
+	}
+
+	/**
+	 * Tell administrators, once, that the Mapbox setting was switched.
+	 *
+	 * Hooked to admin_notices.
+	 *
+	 * @since 0.13.0
+	 */
+	public static function mapbox_removed_notice(): void {
+		if ( ! current_user_can( 'manage_options' ) || ! get_option( self::MAPBOX_NOTICE_FLAG ) ) {
+			return;
+		}
+
+		delete_option( self::MAPBOX_NOTICE_FLAG );
+
+		wp_admin_notice(
+			esc_html__( 'GeoTagr no longer supports Mapbox, because Mapbox\'s terms do not allow its results to be stored or shown on OpenStreetMap maps. Your site now uses OpenStreetMap Nominatim, and the saved Mapbox token was removed. You can choose Google under Settings > GeoTagr.', 'geotagr' ),
+			array(
+				'type'        => 'warning',
+				'dismissible' => true,
+			)
+		);
 	}
 
 	/**

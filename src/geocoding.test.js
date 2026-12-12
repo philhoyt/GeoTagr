@@ -41,20 +41,13 @@ describe('config()', () => {
 		expect(config().provider).toBe('nominatim');
 	});
 
-	it('uses mapbox only when a browser key is present', () => {
+	it('falls back to nominatim for a saved mapbox setting (removed provider)', () => {
 		window.geoTagrData = {
 			geocodingProvider: 'mapbox',
 			geocodingApiKey: 'pk.test',
 			geocodingHasKey: true,
 		};
-		expect(config()).toEqual({ provider: 'mapbox', apiKey: 'pk.test' });
-
-		window.geoTagrData = {
-			geocodingProvider: 'mapbox',
-			geocodingApiKey: '',
-			geocodingHasKey: true,
-		};
-		expect(config().provider).toBe('nominatim');
+		expect(config()).toEqual({ provider: 'nominatim' });
 	});
 });
 
@@ -181,52 +174,5 @@ describe('nominatim', () => {
 			name: '',
 			address: 'I-90, Ohio',
 		});
-	});
-});
-
-describe('mapbox v6', () => {
-	beforeEach(() => {
-		window.geoTagrData = {
-			geocodingProvider: 'mapbox',
-			geocodingApiKey: 'pk.test',
-		};
-	});
-
-	afterEach(() => {
-		delete window.geoTagrData;
-		delete global.fetch;
-	});
-
-	it('forward: uses the v6 endpoint and reads full_address', async () => {
-		const calls = mockFetch([
-			{
-				features: [
-					{
-						geometry: { coordinates: [-81.7, 41.5] },
-						properties: {
-							coordinates: { longitude: -81.7, latitude: 41.5 },
-							full_address: '1 Main St, Cleveland, OH',
-							feature_type: 'address',
-						},
-					},
-				],
-			},
-		]);
-		const result = await geocodeForward('1 Main St');
-		expect(calls[0]).toContain('/search/geocode/v6/forward?');
-		expect(calls[0]).toContain('access_token=pk.test');
-		expect(result).toEqual({
-			lat: 41.5,
-			lng: -81.7,
-			name: '',
-			address: '1 Main St, Cleveland, OH',
-		});
-	});
-
-	it('reverse: returns null when there are no features', async () => {
-		const calls = mockFetch([{ features: [] }]);
-		expect(await geocodeReverse(41.5, -81.7)).toBeNull();
-		expect(calls[0]).toContain('/search/geocode/v6/reverse?');
-		expect(calls[0]).toContain('longitude=-81.7');
 	});
 });

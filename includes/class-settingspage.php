@@ -265,13 +265,12 @@ class SettingsPage {
 		$options = array(
 			'nominatim' => __( 'Nominatim (OpenStreetMap, no key required)', 'geotagr' ),
 			'google'    => __( 'Google Maps Geocoding API', 'geotagr' ),
-			'mapbox'    => __( 'Mapbox Geocoding API', 'geotagr' ),
 		);
 
 		printf( '<select id="geotagr-provider" name="%s[geocoding_provider]">', esc_attr( Settings::OPTION ) );
 		self::render_options( $options, (string) $saved );
 		echo '</select>';
-		echo '<p class="description">' . esc_html__( 'Google and Mapbox provide better coverage and POI name lookup but require an API key.', 'geotagr' ) . '</p>';
+		echo '<p class="description">' . esc_html__( 'Google provides better coverage and place names for businesses and landmarks, but requires an API key.', 'geotagr' ) . '</p>';
 	}
 
 	/**
@@ -293,12 +292,11 @@ class SettingsPage {
 		echo '</div>';
 		?>
 		<p class="description" id="geotagr-api-key-description">
-			<?php esc_html_e( 'Required when using Google or Mapbox. Stored in plain text; a Mapbox token is also sent to the browser for editors. Restrict a Google key to your server\'s IP address; restrict a Mapbox token to your site\'s URL.', 'geotagr' ); ?>
+			<?php esc_html_e( 'Required when using Google. Stored in plain text and used only by this server; restrict the key to your server\'s IP address.', 'geotagr' ); ?>
 		</p>
 
 		<?php
 		self::render_google_key_instructions();
-		self::render_mapbox_key_instructions();
 	}
 
 	/**
@@ -339,45 +337,6 @@ class SettingsPage {
 			</ol>
 		</div>
 
-		<?php
-	}
-
-	/**
-	 * Render the steps for creating a Mapbox access token, hidden until Mapbox is selected.
-	 */
-	private static function render_mapbox_key_instructions(): void {
-		?>
-		<div id="geotagr-key-instructions-mapbox" class="geotagr-key-instructions" hidden>
-			<strong><?php esc_html_e( 'Getting a Mapbox access token:', 'geotagr' ); ?></strong>
-			<ol>
-				<li>
-				<?php
-				echo wp_kses(
-					sprintf(
-						/* translators: %s: link to mapbox.com. */
-						__( 'Sign up or log in at %s.', 'geotagr' ),
-						self::external_link( 'https://account.mapbox.com/', 'mapbox.com' )
-					),
-					self::EXTERNAL_LINK_KSES
-				);
-				?>
-				</li>
-				<li>
-				<?php
-				echo wp_kses(
-					sprintf(
-						/* translators: %s: link to the Mapbox access tokens page. */
-						__( 'Go to %s and click "Create a token".', 'geotagr' ),
-						self::external_link( 'https://account.mapbox.com/access-tokens/', __( 'Access Tokens', 'geotagr' ) )
-					),
-					self::EXTERNAL_LINK_KSES
-				);
-				?>
-				</li>
-				<li><?php esc_html_e( 'Under "Token restrictions", add your site\'s URL to the Allowed URLs list.', 'geotagr' ); ?></li>
-				<li><?php esc_html_e( 'The default public token works for geocoding. Mapbox no longer returns place names from the Geocoding API, so only the address is filled in.', 'geotagr' ); ?></li>
-			</ol>
-		</div>
 		<?php
 	}
 

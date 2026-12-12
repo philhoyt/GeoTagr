@@ -98,10 +98,9 @@ class Test_Admin_Wiring_Integration extends WP_UnitTestCase {
 		$this->assertStringEndsWith( 'build/classic.js', wp_scripts()->registered['geo-tagr-classic']->src );
 
 		$data = $this->inline_data( 'geo-tagr-classic' );
-		$this->assertSame( array( 'version', 'geocodingProvider', 'geocodingApiKey', 'geocodingHasKey', 'proxyUrl', 'nonce' ), array_keys( $data ) );
+		$this->assertSame( array( 'version', 'geocodingProvider', 'geocodingHasKey', 'proxyUrl', 'nonce' ), array_keys( $data ) );
 		$this->assertSame( GEOTAGR_VERSION, $data['version'] );
 		$this->assertSame( 'nominatim', $data['geocodingProvider'] );
-		$this->assertSame( '', $data['geocodingApiKey'] );
 		$this->assertFalse( $data['geocodingHasKey'] );
 		$this->assertSame( rest_url( 'geotagr/v1/geocode' ), $data['proxyUrl'] );
 		$this->assertNotSame( '', $data['nonce'] );
@@ -119,9 +118,9 @@ class Test_Admin_Wiring_Integration extends WP_UnitTestCase {
 	}
 
 	/**
-	 * A Google key never reaches the browser; a Mapbox key does.
+	 * No API key reaches the browser, only whether one is saved.
 	 */
-	public function test_inline_data_hides_google_key_and_passes_mapbox_key(): void {
+	public function test_inline_data_never_passes_an_api_key(): void {
 		update_option(
 			'geotagr_settings',
 			array(
@@ -133,22 +132,14 @@ class Test_Admin_Wiring_Integration extends WP_UnitTestCase {
 
 		$data = $this->inline_data( 'geo-tagr-panel' );
 		$this->assertSame( 'google', $data['geocodingProvider'] );
-		$this->assertSame( '', $data['geocodingApiKey'] );
+		$this->assertArrayNotHasKey( 'geocodingApiKey', $data );
 		$this->assertTrue( $data['geocodingHasKey'] );
 
 		$GLOBALS['wp_scripts'] = null;
-		update_option(
-			'geotagr_settings',
-			array(
-				'geocoding_provider' => 'mapbox',
-				'geocoding_api_key'  => 'pk.token',
-			)
-		);
 		$this->load_classic_screen();
 
 		$data = $this->inline_data( 'geo-tagr-classic' );
-		$this->assertSame( 'mapbox', $data['geocodingProvider'] );
-		$this->assertSame( 'pk.token', $data['geocodingApiKey'] );
+		$this->assertArrayNotHasKey( 'geocodingApiKey', $data );
 		$this->assertTrue( $data['geocodingHasKey'] );
 	}
 
@@ -206,8 +197,8 @@ class Test_Admin_Wiring_Integration extends WP_UnitTestCase {
 				'allowed_post_types'       => array( 'page' ),
 				'taxonomy_public'          => true,
 				'rest_location_visibility' => 'rounded',
-				'geocoding_provider'       => 'mapbox',
-				'geocoding_api_key'        => 'pk.token',
+				'geocoding_provider'       => 'google',
+				'geocoding_api_key'        => 'g-token',
 			)
 		);
 
@@ -220,9 +211,9 @@ class Test_Admin_Wiring_Integration extends WP_UnitTestCase {
 		$this->assertStringContainsString( '<option value="exact">', $html );
 		$this->assertStringContainsString( '<option value="rounded" selected=\'selected\'>', $html );
 		$this->assertStringContainsString( '<option value="nominatim">', $html );
-		$this->assertStringContainsString( '<option value="google">', $html );
-		$this->assertStringContainsString( '<option value="mapbox" selected=\'selected\'>', $html );
-		$this->assertStringContainsString( 'value="pk.token"', $html );
+		$this->assertStringContainsString( '<option value="google" selected=\'selected\'>', $html );
+		$this->assertStringNotContainsString( 'value="mapbox"', $html );
+		$this->assertStringContainsString( 'value="g-token"', $html );
 	}
 
 	/**
@@ -231,12 +222,12 @@ class Test_Admin_Wiring_Integration extends WP_UnitTestCase {
 	public function test_settings_page_key_instructions_keep_external_links(): void {
 		$html = $this->render_settings_page();
 
-		foreach ( array( 'https://console.cloud.google.com/', 'https://console.cloud.google.com/apis/credentials', 'https://account.mapbox.com/', 'https://account.mapbox.com/access-tokens/' ) as $url ) {
+		foreach ( array( 'https://console.cloud.google.com/', 'https://console.cloud.google.com/apis/credentials' ) as $url ) {
 			$this->assertStringContainsString( '<a href="' . $url . '" rel="noopener" target="_blank">', $html );
 		}
-		$this->assertSame( 4, substr_count( $html, '<span class="screen-reader-text"> (opens in a new tab)</span>' ) );
+		$this->assertSame( 2, substr_count( $html, '<span class="screen-reader-text"> (opens in a new tab)</span>' ) );
 		$this->assertStringContainsString( 'id="geotagr-key-instructions-google"', $html );
-		$this->assertStringContainsString( 'id="geotagr-key-instructions-mapbox"', $html );
+		$this->assertStringNotContainsString( 'geotagr-key-instructions-mapbox', $html );
 	}
 
 	/**

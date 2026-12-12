@@ -47,6 +47,7 @@ function geotagr_uninstall_site(): void {
 
 	delete_option( 'geotagr_settings' );
 	delete_option( 'geotagr_flush_rewrite' );
+	delete_option( 'geotagr_mapbox_removed_notice' );
 	delete_option( 'external_updates-geotagr' ); // Plugin Update Checker state.
 }
 

@@ -2,13 +2,13 @@
 
 Attaches coordinates, a place name and an address to WordPress posts, with a map in the editor and a Location Name block.
 
-GeoTagr stores latitude, longitude, a place name and a formatted address as post meta on the post types you enable. Editors set the location from a sidebar panel in the block editor or a metabox in the classic editor, both with a Leaflet map. Address and coordinate lookups go through OpenStreetMap Nominatim, Google Maps Platform or Mapbox. Each located post also gets a term in a `geo_tagr_location` taxonomy, and a `geotagr/location-name` block prints the place name on the front end.
+GeoTagr stores latitude, longitude, a place name and a formatted address as post meta on the post types you enable. Editors set the location from a sidebar panel in the block editor or a metabox in the classic editor, both with a Leaflet map. Address and coordinate lookups go through OpenStreetMap Nominatim or Google Maps Platform. Each located post also gets a term in a `geo_tagr_location` taxonomy, and a `geotagr/location-name` block prints the place name on the front end.
 
 ## Requirements
 
 - WordPress 6.7 or later
 - PHP 8.2 or later
-- An API key for Google or Mapbox if you choose either provider. Nominatim needs no key.
+- A Google Maps Platform API key if you choose Google. Nominatim needs no key.
 
 ## Installation
 
@@ -25,8 +25,8 @@ Settings > GeoTagr has five fields:
 - Enable GeoTagr on: the public post types that get the panel, metabox and meta keys. Default: posts.
 - Location taxonomy: make `geo_tagr_location` public. Public terms expose coordinates to about 11 m through the term slug, and the term name is the street address when a post has no place name. The visibility setting below does not cover terms.
 - Public API visibility: what anonymous REST readers get for latitude, longitude and address. Private (default) returns 0, 0 and an empty address; Rounded returns coordinates to 3 decimals (about 110 m) and no address; Exact returns stored values. The place name is always public.
-- Geocoding provider: Nominatim (default), Google Maps Geocoding API or Mapbox Geocoding API.
-- API key: masked, with a Show button. Google lookups run through a server-side proxy so the key never reaches the browser. Mapbox lookups run in the browser with the public token.
+- Geocoding provider: Nominatim (default) or Google Maps Geocoding API. Mapbox was removed in 0.13.0 because its terms forbid storing results or showing them on OpenStreetMap maps; sites set to Mapbox are switched to Nominatim.
+- API key: masked, with a Show button. Google lookups run through a server-side proxy so the key never reaches the browser.
 
 The settings page also adds suggested text to Settings > Privacy > Policy Guide that lists which services receive data. See the External services section in `readme.txt`.
 
@@ -111,8 +111,8 @@ The release workflow builds the assets, runs `wp-scripts plugin-zip`, and create
 
 ## Limitations
 
-- Nominatim and Mapbox lookups run in the editor's browser and send the browser's IP address to those services. Only the Google provider is proxied through the server.
-- Mapbox Geocoding v6 does not return place names, so only the address is filled in with that provider.
+- Nominatim lookups run in the editor's browser and send the browser's IP address to Nominatim. Only the Google provider is proxied through the server.
+- Google's terms limit storing its results and showing them on non-Google maps. GeoTagr stores them as post meta and shows them on an OpenStreetMap map in the editor; the site owner's Google agreement covers that use.
 - With a public location taxonomy, term slugs expose coordinates to four decimals regardless of the Public API visibility setting.
 - Private visibility returns 0, 0 for coordinates. Front-end code must treat 0, 0 as "no location", not a point in the Gulf of Guinea.
 - Uninstalling deletes all location meta, terms and options on every site in the network.

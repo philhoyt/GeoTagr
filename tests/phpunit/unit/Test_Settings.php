@@ -115,7 +115,7 @@ class Test_Settings extends WP_UnitTestCase {
 	public function test_sanitize_preserves_valid_provider(): void {
 		$settings = new Settings();
 
-		foreach ( array( 'nominatim', 'google', 'mapbox' ) as $provider ) {
+		foreach ( array( 'nominatim', 'google' ) as $provider ) {
 			$result = $settings->sanitize(
 				array(
 					'allowed_post_types' => array( 'post' ),
@@ -210,25 +210,23 @@ class Test_Settings extends WP_UnitTestCase {
 	}
 
 	/**
-	 * A keyed provider without a key, junk, and Mapbox for a caller that
-	 * cannot call it all resolve to nominatim.
+	 * Google without a key, junk, and the removed Mapbox provider all
+	 * resolve to nominatim.
 	 */
 	public function test_effective_provider_falls_back_to_nominatim(): void {
 		$this->assertFalse( Settings::has_api_key() );
 		$this->assertSame( 'nominatim', Settings::effective_provider() );
 
 		$cases = array(
-			array( 'google', '', true, 'nominatim' ),
-			array( 'google', 'k', true, 'google' ),
-			array( 'google', 'k', false, 'google' ),
-			array( 'mapbox', 'pk', true, 'mapbox' ),
-			array( 'mapbox', 'pk', false, 'nominatim' ),
-			array( 'mapbox', '', true, 'nominatim' ),
-			array( 'nominatim', 'k', true, 'nominatim' ),
-			array( 'bogus', 'k', true, 'nominatim' ),
+			array( 'google', '', 'nominatim' ),
+			array( 'google', 'k', 'google' ),
+			array( 'mapbox', 'pk', 'nominatim' ),
+			array( 'mapbox', '', 'nominatim' ),
+			array( 'nominatim', 'k', 'nominatim' ),
+			array( 'bogus', 'k', 'nominatim' ),
 		);
 
-		foreach ( $cases as list( $provider, $key, $supports_mapbox, $expected ) ) {
+		foreach ( $cases as list( $provider, $key, $expected ) ) {
 			update_option(
 				'geotagr_settings',
 				array(
@@ -237,7 +235,72 @@ class Test_Settings extends WP_UnitTestCase {
 				)
 			);
 			$this->assertSame( '' !== $key, Settings::has_api_key() );
-			$this->assertSame( $expected, Settings::effective_provider( $supports_mapbox ), "{$provider} / '{$key}'" );
+			$this->assertSame( $expected, Settings::effective_provider(), "{$provider} / '{$key}'" );
 		}
+	}
+
+	/**
+	 * Sanitize turns the removed mapbox value into nominatim.
+	 */
+	public function test_sanitize_rejects_removed_mapbox_provider(): void {
+		$result = ( new Settings() )->sanitize(
+			array(
+				'allowed_post_types' => array( 'post' ),
+				'geocoding_provider' => 'mapbox',
+			)
+		);
+
+		$this->assertSame( 'nominatim', $result['geocoding_provider'] );
+	}
+
+	/**
+	 * A saved Mapbox setting is switched to Nominatim, its token cleared,
+	 * and the notice shown once to administrators.
+	 */
+	public function test_migrate_removed_mapbox_switches_to_nominatim_and_notices_once(): void {
+		update_option(
+			'geotagr_settings',
+			array(
+				'allowed_post_types' => array( 'post' ),
+				'taxonomy_public'    => true,
+				'geocoding_provider' => 'mapbox',
+				'geocoding_api_key'  => 'pk.token',
+			)
+		);
+
+		Settings::migrate_removed_mapbox();
+
+		$option = get_option( 'geotagr_settings' );
+		$this->assertSame( 'nominatim', $option['geocoding_provider'] );
+		$this->assertSame( '', $option['geocoding_api_key'] );
+		$this->assertTrue( $option['taxonomy_public'] );
+		$this->assertSame( '1', (string) get_option( Settings::MAPBOX_NOTICE_FLAG ) );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		ob_start();
+		Settings::mapbox_removed_notice();
+		$this->assertStringContainsString( 'no longer supports Mapbox', (string) ob_get_clean() );
+		$this->assertFalse( get_option( Settings::MAPBOX_NOTICE_FLAG ) );
+
+		ob_start();
+		Settings::mapbox_removed_notice();
+		$this->assertSame( '', ob_get_clean() );
+	}
+
+	/**
+	 * Sites on another provider are left alone.
+	 */
+	public function test_migrate_removed_mapbox_leaves_other_providers(): void {
+		$saved = array(
+			'geocoding_provider' => 'google',
+			'geocoding_api_key'  => 'k',
+		);
+		update_option( 'geotagr_settings', $saved );
+
+		Settings::migrate_removed_mapbox();
+
+		$this->assertSame( $saved, get_option( 'geotagr_settings' ) );
+		$this->assertFalse( get_option( Settings::MAPBOX_NOTICE_FLAG ) );
 	}
 }

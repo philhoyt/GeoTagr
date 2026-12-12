@@ -253,6 +253,6 @@ class Test_QuickPostr_Integration extends WP_UnitTestCase {
 				'geocoding_api_key'  => 'pk.secret',
 			)
 		);
-		$this->assertSame( 'nominatim', QuickPostr::config()['provider'], 'Mapbox has no proxy and is not called from the chip.' );
+		$this->assertSame( 'nominatim', QuickPostr::config()['provider'], 'Mapbox was removed; a saved mapbox value means Nominatim.' );
 	}
 }

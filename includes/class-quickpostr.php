@@ -192,14 +192,13 @@ class QuickPostr {
 	 *
 	 * Google is proxied through this plugin's REST route so the key stays on
 	 * the server; without a saved key the proxy would only fail, so the chip
-	 * is told to use Nominatim instead. Mapbox has no proxy and the chip does
-	 * not call it directly, so it also falls back to Nominatim.
+	 * is told to use Nominatim instead.
 	 *
 	 * @return array{provider: string, proxyUrl: string, nonce: string}
 	 */
 	public static function config(): array {
 		return array(
-			'provider' => Settings::effective_provider( false ),
+			'provider' => Settings::effective_provider(),
 			'proxyUrl' => GeocodeProxy::url(),
 			'nonce'    => wp_create_nonce( 'wp_rest' ),
 		);
