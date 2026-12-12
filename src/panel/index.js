@@ -4,11 +4,11 @@ import { useSelect } from '@wordpress/data';
 import { useEntityProp } from '@wordpress/core-data';
 import { TextControl, Button, Notice, Spinner } from '@wordpress/components';
 import { useState, useEffect, useRef, useCallback } from '@wordpress/element';
-import { __, sprintf } from '@wordpress/i18n';
-import { speak } from '@wordpress/a11y';
+import { __ } from '@wordpress/i18n';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { geocodeForward, geocodeReverse } from '../geocoding';
+import { announceResult } from '../announce';
 import { LAT_KEY, LNG_KEY, PLACE_KEY, ADDRESS_KEY } from '../meta-keys';
 
 // Fix Leaflet's broken default icon path when bundled with webpack.
@@ -34,19 +34,6 @@ function toNumber(value) {
 
 function roundCoord(value) {
 	return Math.round(value * COORD_PRECISION) / COORD_PRECISION;
-}
-
-function announceResult(result) {
-	const label = result.name || result.address;
-	if (label) {
-		speak(
-			sprintf(
-				/* translators: %s: place name or address. */
-				__('Location found: %s', 'geotagr'),
-				label
-			)
-		);
-	}
 }
 
 function GeoTagrPanel() {

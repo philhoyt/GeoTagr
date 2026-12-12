@@ -1,8 +1,9 @@
 /* Classic editor metabox — geolocation + geocoding. */
 
-import { __, sprintf } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
 import { geocodeForward, geocodeReverse } from '../geocoding';
+import { announceResult } from '../announce';
 
 document.addEventListener('DOMContentLoaded', () => {
 	const useLocationBtn = document.getElementById('geo-tagr-use-location');
@@ -28,19 +29,6 @@ document.addEventListener('DOMContentLoaded', () => {
 		}
 		if (msg) {
 			speak(msg, 'assertive');
-		}
-	}
-
-	function announceResult(result) {
-		const label = result.name || result.address;
-		if (label) {
-			speak(
-				sprintf(
-					/* translators: %s: place name or address. */
-					__('Location found: %s', 'geotagr'),
-					label
-				)
-			);
 		}
 	}
 
