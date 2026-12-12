@@ -183,6 +183,25 @@ class Test_GeocodeProxy_Integration extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Google without a saved key gets the same 400, and no upstream call is made.
+	 */
+	public function test_google_without_key_is_400(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		update_option( 'geotagr_settings', array( 'geocoding_provider' => 'google' ) );
+
+		$response = $this->get(
+			array(
+				'type'  => 'forward',
+				'query' => 'x',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'geotagr_no_proxy_needed', $response->get_data()['code'] );
+		$this->assertCount( 0, $this->http_calls );
+	}
+
+	/**
 	 * Arg validation: bad type enum and out-of-range coordinates.
 	 */
 	public function test_invalid_params_are_400(): void {
