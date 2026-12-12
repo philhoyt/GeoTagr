@@ -4,7 +4,7 @@ Tags: geolocation, geocoding, map, metadata, location
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 0.12.0
+Stable tag: 0.12.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -76,6 +76,10 @@ Location access is now decided per post. Users who can edit posts but not a part
 Anonymous REST API reads of latitude, longitude, and address now return 0, 0 and an empty address by default. A value of 0, 0 means redacted or absent, not a real coordinate; do not plot it. Logged-in users who can edit posts, including application-password clients, still receive stored values; the gate is role-level, so any contributor-and-above account reads coordinates on every post. Headless front ends, feeds, or map widgets that read coordinates anonymously need Settings > GeoTagr > Public API visibility set to "Rounded" or "Exact" (Exact restores the previous output). The place name stays public in every mode and can be a precise business or building name. Purge page and object caches after upgrading.
 
 == Changelog ==
+
+= 0.12.1 =
+* Fixed the QuickPostr Location chip leaving out the OpenStreetMap credit under its search results.
+* Changed the editor panel, settings page, meta box and QuickPostr chip code into smaller parts, with no change in behaviour.
 
 = 0.12.0 =
 * Added a personal-data exporter and eraser, so Tools > Export Personal Data and Erase Personal Data include the locations on a user's posts.
