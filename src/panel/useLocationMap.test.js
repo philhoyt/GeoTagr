@@ -136,6 +136,15 @@ it('survives StrictMode attaching the same element twice', async () => {
 	expect(latest.status).toBe('ready');
 });
 
+it('destroys the map when the component unmounts', async () => {
+	const handle = fakeHandle();
+	pickMapFactory.mockReturnValue(() => Promise.resolve(handle));
+	await render({ show: true, lat: 1, lng: 2, hasPoint: true });
+	act(() => root.unmount());
+	root = createRoot(container);
+	expect(handle.destroy).toHaveBeenCalled();
+});
+
 it('reports an error when the map fails to load', async () => {
 	pickMapFactory.mockReturnValue(() => Promise.reject(new Error('x')));
 	await render({ show: true, lat: 1, lng: 2, hasPoint: true });

@@ -122,7 +122,9 @@ export default function useLocationMap({
 		}
 	}, [lat, lng, hasPoint, status]);
 
-	useEffect(() => detach, [detach]);
+	// No unmount effect: React calls containerRef with null on unmount,
+	// which detaches. An effect cleanup would also run during StrictMode's
+	// extra effect cycle and cancel the map being created.
 
 	return { containerRef, status };
 }
