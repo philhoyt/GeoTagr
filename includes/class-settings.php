@@ -275,6 +275,34 @@ class Settings {
 	}
 
 	/**
+	 * Whether a geocoding API key is saved.
+	 *
+	 * @return bool
+	 */
+	public static function has_api_key(): bool {
+		return '' !== (string) self::get( 'geocoding_api_key' );
+	}
+
+	/**
+	 * The geocoding provider a caller should actually use.
+	 *
+	 * A keyed provider without a saved key falls back to Nominatim, as does
+	 * Mapbox for a caller that cannot call it. src/geocoding.js config()
+	 * makes the same choice in the browser.
+	 *
+	 * @param bool $supports_mapbox Whether the caller can call Mapbox directly.
+	 * @return string 'nominatim', 'google' or 'mapbox'.
+	 */
+	public static function effective_provider( bool $supports_mapbox = true ): string {
+		$provider = (string) self::get( 'geocoding_provider' );
+		$usable   = in_array( $provider, self::KEYED_PROVIDERS, true )
+			&& self::has_api_key()
+			&& ( $supports_mapbox || 'mapbox' !== $provider );
+
+		return $usable ? $provider : 'nominatim';
+	}
+
+	/**
 	 * Post types GeoTagr is enabled on.
 	 *
 	 * @return string[] The saved post types, as filtered by geo_tagr_allowed_post_types.

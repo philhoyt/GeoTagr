@@ -207,4 +207,36 @@ class Test_Settings extends WP_UnitTestCase {
 			$this->assertSame( $mode, $result['rest_location_visibility'], "Failed for mode: {$mode}" );
 		}
 	}
+
+	/**
+	 * A keyed provider without a key, junk, and Mapbox for a caller that
+	 * cannot call it all resolve to nominatim.
+	 */
+	public function test_effective_provider_falls_back_to_nominatim(): void {
+		$this->assertFalse( Settings::has_api_key() );
+		$this->assertSame( 'nominatim', Settings::effective_provider() );
+
+		$cases = array(
+			array( 'google', '', true, 'nominatim' ),
+			array( 'google', 'k', true, 'google' ),
+			array( 'google', 'k', false, 'google' ),
+			array( 'mapbox', 'pk', true, 'mapbox' ),
+			array( 'mapbox', 'pk', false, 'nominatim' ),
+			array( 'mapbox', '', true, 'nominatim' ),
+			array( 'nominatim', 'k', true, 'nominatim' ),
+			array( 'bogus', 'k', true, 'nominatim' ),
+		);
+
+		foreach ( $cases as list( $provider, $key, $supports_mapbox, $expected ) ) {
+			update_option(
+				'geotagr_settings',
+				array(
+					'geocoding_provider' => $provider,
+					'geocoding_api_key'  => $key,
+				)
+			);
+			$this->assertSame( '' !== $key, Settings::has_api_key() );
+			$this->assertSame( $expected, Settings::effective_provider( $supports_mapbox ), "{$provider} / '{$key}'" );
+		}
+	}
 }

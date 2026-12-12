@@ -137,10 +137,7 @@ class GeocodeProxy {
 	 * @return \WP_REST_Response|\WP_Error
 	 */
 	public function handle( \WP_REST_Request $request ): \WP_REST_Response|\WP_Error {
-		$provider = Settings::get( 'geocoding_provider' );
-		$api_key  = Settings::get( 'geocoding_api_key' );
-
-		if ( 'google' !== $provider || empty( $api_key ) ) {
+		if ( 'google' !== Settings::effective_provider() ) {
 			return new \WP_Error(
 				'geotagr_no_proxy_needed',
 				__( 'This provider does not require a server-side proxy.', 'geotagr' ),
@@ -148,9 +145,10 @@ class GeocodeProxy {
 			);
 		}
 
-		$type = $request->get_param( 'type' );
-		$lat  = $request->get_param( 'lat' );
-		$lng  = $request->get_param( 'lng' );
+		$api_key = (string) Settings::get( 'geocoding_api_key' );
+		$type    = $request->get_param( 'type' );
+		$lat     = $request->get_param( 'lat' );
+		$lng     = $request->get_param( 'lng' );
 
 		if ( 'forward' === $type ) {
 			$query = $request->get_param( 'query' );

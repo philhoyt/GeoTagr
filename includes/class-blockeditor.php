@@ -64,7 +64,7 @@ class BlockEditor {
 					'version'           => GEOTAGR_VERSION,
 					'geocodingProvider' => $provider,
 					'geocodingApiKey'   => 'google' !== $provider ? $api_key : '',
-					'geocodingHasKey'   => '' !== $api_key,
+					'geocodingHasKey'   => Settings::has_api_key(),
 					'proxyUrl'          => GeocodeProxy::url(),
 					'nonce'             => wp_create_nonce( 'wp_rest' ),
 				)
@@ -117,7 +117,7 @@ class BlockEditor {
 					'version'           => GEOTAGR_VERSION,
 					'geocodingProvider' => $provider,
 					'geocodingApiKey'   => 'google' !== $provider ? $api_key : '',
-					'geocodingHasKey'   => '' !== $api_key,
+					'geocodingHasKey'   => Settings::has_api_key(),
 					'proxyUrl'          => GeocodeProxy::url(),
 					'nonce'             => wp_create_nonce( 'wp_rest' ),
 				)
