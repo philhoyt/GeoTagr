@@ -44,20 +44,20 @@ if ( method_exists( $geotagr_vcs_api, 'enableReleaseAssets' ) ) {
 	$geotagr_vcs_api->enableReleaseAssets( '/\.zip$/i', $geotagr_vcs_api::REQUIRE_RELEASE_ASSETS );
 }
 
-require_once GEOTAGR_PLUGIN_DIR . 'includes/class-assets.php';
-require_once GEOTAGR_PLUGIN_DIR . 'includes/class-locationnameblock.php';
-require_once GEOTAGR_PLUGIN_DIR . 'includes/class-meta.php';
-require_once GEOTAGR_PLUGIN_DIR . 'includes/class-settings.php';
-require_once GEOTAGR_PLUGIN_DIR . 'includes/class-settingspage.php';
-require_once GEOTAGR_PLUGIN_DIR . 'includes/class-rest.php';
-require_once GEOTAGR_PLUGIN_DIR . 'includes/class-geocodeproxy.php';
-require_once GEOTAGR_PLUGIN_DIR . 'includes/class-maplinkresolver.php';
-require_once GEOTAGR_PLUGIN_DIR . 'includes/class-locationtaxonomy.php';
-require_once GEOTAGR_PLUGIN_DIR . 'includes/class-metabox.php';
-require_once GEOTAGR_PLUGIN_DIR . 'includes/class-blockeditor.php';
-require_once GEOTAGR_PLUGIN_DIR . 'includes/class-quickpostr.php';
-require_once GEOTAGR_PLUGIN_DIR . 'includes/class-privacy.php';
-require_once GEOTAGR_PLUGIN_DIR . 'includes/class-geotagger.php';
+// GeoTagr\FooBar lives in includes/class-foobar.php.
+spl_autoload_register(
+	static function ( string $class_name ): void {
+		$prefix = 'GeoTagr\\';
+		if ( ! str_starts_with( $class_name, $prefix ) ) {
+			return;
+		}
+
+		$file = GEOTAGR_PLUGIN_DIR . 'includes/class-' . strtolower( substr( $class_name, strlen( $prefix ) ) ) . '.php';
+		if ( is_readable( $file ) ) {
+			require $file;
+		}
+	}
+);
 
 /**
  * Returns geo meta for a post. Safe to call without knowing if GeoTagr is active
