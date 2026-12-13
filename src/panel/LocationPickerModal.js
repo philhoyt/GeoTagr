@@ -1,5 +1,5 @@
 import { Button, Modal, Notice, TextControl } from '@wordpress/components';
-import { useState } from '@wordpress/element';
+import { useId, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
 import { config } from '../geocoding';
@@ -8,7 +8,11 @@ import useLocationDraft from './useLocationDraft';
 
 /**
  * Search form: searches run on submit only, never as the user types
- * (the Nominatim usage policy forbids autocomplete).
+ * (the Nominatim usage policy forbids autocomplete). It also takes
+ * coordinates and Google Maps links, which set the pin directly.
+ *
+ * The hint sits below the row rather than as TextControl help, which would
+ * push the field's bottom edge below the Search button's.
  *
  * @param {Object}                  props
  * @param {boolean}                 props.searching Whether a search is running.
@@ -16,34 +20,44 @@ import useLocationDraft from './useLocationDraft';
  */
 function SearchForm({ searching, onSearch }) {
 	const [query, setQuery] = useState('');
+	const hintId = useId();
 	return (
-		<form
-			className="geo-tagr-picker__search"
-			role="search"
-			onSubmit={(event) => {
-				event.preventDefault();
-				onSearch(query);
-			}}
-		>
-			<TextControl
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-				label={__('Search for a place or address', 'geotagr')}
-				value={query}
-				onChange={setQuery}
-			/>
-			<Button
-				__next40pxDefaultSize
-				type="submit"
-				variant="secondary"
-				disabled={searching}
-				accessibleWhenDisabled
+		<>
+			<form
+				className="geo-tagr-picker__search"
+				role="search"
+				onSubmit={(event) => {
+					event.preventDefault();
+					onSearch(query);
+				}}
 			>
-				{searching
-					? __('Searching…', 'geotagr')
-					: __('Search', 'geotagr')}
-			</Button>
-		</form>
+				<TextControl
+					__next40pxDefaultSize
+					__nextHasNoMarginBottom
+					label={__('Search for a place or address', 'geotagr')}
+					value={query}
+					onChange={setQuery}
+					aria-describedby={hintId}
+				/>
+				<Button
+					__next40pxDefaultSize
+					type="submit"
+					variant="secondary"
+					disabled={searching}
+					accessibleWhenDisabled
+				>
+					{searching
+						? __('Searching…', 'geotagr')
+						: __('Search', 'geotagr')}
+				</Button>
+			</form>
+			<p id={hintId} className="geo-tagr-picker__hint">
+				{__(
+					'You can also paste a Google Maps link or coordinates, such as 41.3197, -81.6194.',
+					'geotagr'
+				)}
+			</p>
+		</>
 	);
 }
 

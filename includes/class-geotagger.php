@@ -25,6 +25,7 @@ class GeoTagger {
 		$settings            = new Settings();
 		$settings_page       = new SettingsPage();
 		$proxy               = new GeocodeProxy();
+		$link_resolver       = new MapLinkResolver();
 		$meta                = new Meta();
 		$location            = new LocationTaxonomy();
 		$block_editor        = new BlockEditor();
@@ -53,6 +54,7 @@ class GeoTagger {
 		add_action( 'admin_enqueue_scripts', array( $settings_page, 'enqueue_assets' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( GEOTAGR_PLUGIN_FILE ), array( SettingsPage::class, 'add_action_links' ) );
 		add_action( 'rest_api_init', array( $proxy, 'register' ) );
+		add_action( 'rest_api_init', array( $link_resolver, 'register' ) );
 
 		add_filter(
 			'geo_tagr_allowed_post_types',

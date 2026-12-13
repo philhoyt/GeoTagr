@@ -50,6 +50,7 @@ require_once GEOTAGR_PLUGIN_DIR . 'includes/class-meta.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-settings.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-settingspage.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-geocodeproxy.php';
+require_once GEOTAGR_PLUGIN_DIR . 'includes/class-maplinkresolver.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-locationtaxonomy.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-metabox.php';
 require_once GEOTAGR_PLUGIN_DIR . 'includes/class-blockeditor.php';

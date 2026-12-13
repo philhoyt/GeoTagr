@@ -55,6 +55,8 @@ Location meta is exposed on the post endpoints of enabled post types. Anonymous 
 
 `GET /wp-json/geotagr/v1/geocode?type=forward&query=...` and `?type=reverse&lat=...&lng=...` proxy Google lookups from the server. Results are cached for a day. Access is decided by the `geo_tagr_can_geocode` filter; by default anyone who can edit posts of an enabled post type.
 
+`GET /wp-json/geotagr/v1/resolve-link?url=...` reads where a Google Maps short link (`https://maps.app.goo.gl/...` or `https://goo.gl/maps/...`) redirects, so the location picker can take the pin from a shared link. It makes one HEAD request without following redirects and returns `{ "url": "..." }` only when the target is a `google.com` Maps page. Other links get a 400 with no request sent. Same access rule as the geocode route.
+
 ### QuickPostr
 
 With [QuickPostr](https://github.com/philhoyt/QuickPostr) 0.21.0 or later active, GeoTagr adds a Location chip to the front-end composer through QuickPostr's [extension API](https://github.com/philhoyt/QuickPostr/blob/main/EXTENSIONS.md). The chip searches for a place or uses the device's position with the provider chosen under Settings > GeoTagr, sends the result as `quickpostr_ext.geo`, and `GeoTagr\QuickPostr::save()` writes the four meta keys and fires `geo_tagr_meta_saved`.

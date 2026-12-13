@@ -98,11 +98,12 @@ class Test_Admin_Wiring_Integration extends WP_UnitTestCase {
 		$this->assertStringEndsWith( 'build/classic.js', wp_scripts()->registered['geo-tagr-classic']->src );
 
 		$data = $this->inline_data( 'geo-tagr-classic' );
-		$this->assertSame( array( 'version', 'geocodingProvider', 'geocodingHasKey', 'proxyUrl', 'nonce' ), array_keys( $data ) );
+		$this->assertSame( array( 'version', 'geocodingProvider', 'geocodingHasKey', 'proxyUrl', 'linkResolverUrl', 'nonce' ), array_keys( $data ) );
 		$this->assertSame( GEOTAGR_VERSION, $data['version'] );
 		$this->assertSame( 'nominatim', $data['geocodingProvider'] );
 		$this->assertFalse( $data['geocodingHasKey'] );
 		$this->assertSame( rest_url( 'geotagr/v1/geocode' ), $data['proxyUrl'] );
+		$this->assertSame( rest_url( 'geotagr/v1/resolve-link' ), $data['linkResolverUrl'] );
 		$this->assertNotSame( '', $data['nonce'] );
 	}
 
