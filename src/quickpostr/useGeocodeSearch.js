@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback } from '@wordpress/element';
-import { NOMINATIM_BASE } from '../nominatim';
+import { NOMINATIM_BASE, nominatimFetch } from '../nominatim';
 
 /**
  * Minimum spacing between geocoding requests.
@@ -64,7 +64,7 @@ async function searchNominatim(query) {
 		format: 'json',
 		limit: RESULT_LIMIT,
 	});
-	const res = await fetch(`${NOMINATIM_BASE}/search?${qs}`);
+	const res = await nominatimFetch(`${NOMINATIM_BASE}/search?${qs}`);
 	const data = await res.json();
 
 	return data.map((r) => ({
@@ -92,7 +92,7 @@ async function searchNominatim(query) {
  *   to respect MIN_INTERVAL_MS; hasSearched becomes true after the first
  *   completed search, so "No results" shows only after a real search.
  */
-export default function useNominatimSearch(geocoding) {
+export default function useGeocodeSearch(geocoding) {
 	const [results, setResults] = useState([]);
 	const [loading, setLoading] = useState(false);
 	const [hasSearched, setHasSearched] = useState(false);
@@ -101,7 +101,7 @@ export default function useNominatimSearch(geocoding) {
 	const provider = geocoding?.provider ?? 'nominatim';
 	const proxyUrl = geocoding?.proxyUrl ?? '';
 	const nonce = geocoding?.nonce ?? '';
-	// Nominatim is the default and also the Mapbox fallback.
+	// Nominatim unless Google is proxied.
 	const usesNominatim = !(provider === 'google' && proxyUrl);
 
 	const search = useCallback(

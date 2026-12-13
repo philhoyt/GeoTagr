@@ -7,7 +7,8 @@
  */
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
-import useNominatimSearch from './useNominatimSearch';
+import useGeocodeSearch from './useGeocodeSearch';
+import { resetNominatimPacing } from '../nominatim';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -16,7 +17,7 @@ const PROXY = 'https://example.test/wp-json/geotagr/v1/geocode';
 function renderHook(geocoding) {
 	const result = {};
 	function Harness() {
-		Object.assign(result, useNominatimSearch(geocoding));
+		Object.assign(result, useGeocodeSearch(geocoding));
 		return null;
 	}
 	const root = createRoot(document.createElement('div'));
@@ -48,6 +49,7 @@ async function runSearch(result, query, bias = null) {
 }
 
 beforeEach(() => {
+	resetNominatimPacing();
 	jest.useFakeTimers();
 });
 
@@ -56,7 +58,7 @@ afterEach(() => {
 	delete global.fetch;
 });
 
-describe('useNominatimSearch().search()', () => {
+describe('useGeocodeSearch().search()', () => {
 	it('maps Nominatim results and asks for five', async () => {
 		mockFetch([
 			{

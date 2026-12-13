@@ -9,6 +9,12 @@ import {
 	geocodeSearch,
 } from './geocoding';
 
+// Pacing has its own tests (nominatim.test.js); here every call goes at once.
+jest.mock('./nominatim', () => ({
+	...jest.requireActual('./nominatim'),
+	nominatimFetch: (url) => global.fetch(url),
+}));
+
 function mockFetch(responses) {
 	const calls = [];
 	global.fetch = jest.fn((url) => {

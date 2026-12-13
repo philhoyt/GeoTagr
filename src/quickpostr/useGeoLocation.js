@@ -1,5 +1,5 @@
 import { useState } from '@wordpress/element';
-import { NOMINATIM_BASE } from '../nominatim';
+import { NOMINATIM_BASE, nominatimFetch } from '../nominatim';
 import { roundCoord } from '../coords';
 
 /** getCurrentPosition() options: give up after 10 s, accept a fix up to a minute old. */
@@ -57,7 +57,7 @@ async function reverseViaProxy(lat, lng, geocoding) {
  */
 async function reverseViaNominatim(lat, lng) {
 	const qs = new URLSearchParams({ lat, lon: lng, format: 'json' });
-	const res = await fetch(`${NOMINATIM_BASE}/reverse?${qs}`);
+	const res = await nominatimFetch(`${NOMINATIM_BASE}/reverse?${qs}`);
 	const data = await res.json();
 
 	const place =
@@ -81,8 +81,10 @@ async function reverseViaNominatim(lat, lng) {
  * @param {Object} geocoding GeoTagr\QuickPostr::config(): provider, proxyUrl, nonce.
  * @return {{detect: () => Promise<{lat: number, lng: number, place: string, address: string}>, loading: boolean}}
  *   detect() requests the user's position, reverse-geocodes it and resolves
- *   to the location; it rejects with a GeolocationPositionError (with .code)
- *   on denial or failure.
+ *   to the location, coordinates rounded to five decimals. It rejects with
+ *   Error('geolocation-unavailable') when the browser has no Geolocation
+ *   API, the GeolocationPositionError (with .code) on denial, timeout or
+ *   no fix, or the fetch/JSON error when the reverse lookup fails.
  */
 export default function useGeoLocation(geocoding) {
 	const [loading, setLoading] = useState(false);
@@ -100,7 +102,7 @@ export default function useGeoLocation(geocoding) {
 			const lng = roundCoord(coords.longitude);
 			const provider = geocoding?.provider ?? 'nominatim';
 
-			// Nominatim is the default and also the Mapbox fallback.
+			// Nominatim unless Google is proxied.
 			return provider === 'google' && geocoding?.proxyUrl
 				? await reverseViaProxy(lat, lng, geocoding)
 				: await reverseViaNominatim(lat, lng);

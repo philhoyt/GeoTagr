@@ -58,10 +58,8 @@ describe('Search on Address', () => {
 		expect(el('geo-tagr-location-error').textContent).toBe(
 			'Enter an address to search.'
 		);
-		expect(speak).toHaveBeenCalledWith(
-			'Enter an address to search.',
-			'assertive'
-		);
+		// The span is role="alert"; a speak() too would read it twice.
+		expect(speak).not.toHaveBeenCalled();
 		expect(geocodeForward).not.toHaveBeenCalled();
 	});
 
@@ -150,6 +148,22 @@ describe('Use my location', () => {
 		expect(el('geo-tagr-use-location').textContent).toBe('Use my location');
 	});
 
+	it('says so when the point has no place name', async () => {
+		navigator.geolocation = {
+			getCurrentPosition: (resolve) =>
+				resolve({ coords: { latitude: 1, longitude: 2 } }),
+		};
+		geocodeReverse.mockResolvedValue(null);
+
+		el('geo-tagr-use-location').click();
+		await flush();
+
+		expect(el('geo_tagr_lat').value).toBe('1');
+		expect(speak).toHaveBeenCalledWith(
+			'Coordinates set. No place name found.'
+		);
+	});
+
 	it('keeps the position when reverse geocoding fails', async () => {
 		navigator.geolocation = {
 			getCurrentPosition: (resolve) =>
@@ -161,19 +175,22 @@ describe('Use my location', () => {
 		await flush();
 
 		expect(el('geo_tagr_lat').value).toBe('1');
-		expect(el('geo-tagr-location-error').textContent).toBe('');
+		expect(el('geo-tagr-location-error').textContent).toBe(
+			'Could not look up this point. Enter the place name and address by hand.'
+		);
 		expect(el('geo-tagr-use-location').getAttribute('aria-disabled')).toBe(
 			'false'
 		);
 	});
 
-	it('shows the geolocation error', () => {
+	it('shows a translated geolocation error, never the browser message', () => {
 		navigator.geolocation = {
-			getCurrentPosition: (resolve, reject) => reject({ message: '' }),
+			getCurrentPosition: (resolve, reject) =>
+				reject({ code: 1, message: 'User denied Geolocation' }),
 		};
 		el('geo-tagr-use-location').click();
 		expect(el('geo-tagr-location-error').textContent).toBe(
-			'Could not retrieve your location.'
+			'Location permission denied.'
 		);
 		expect(el('geo-tagr-use-location').textContent).toBe('Use my location');
 	});

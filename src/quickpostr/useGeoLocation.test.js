@@ -8,6 +8,7 @@
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 import useGeoLocation from './useGeoLocation';
+import { resetNominatimPacing } from '../nominatim';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -35,6 +36,10 @@ function mockFetch(body) {
 		Promise.resolve({ ok: true, json: () => Promise.resolve(body) })
 	);
 }
+
+beforeEach(() => {
+	resetNominatimPacing();
+});
 
 afterEach(() => {
 	delete navigator.geolocation;

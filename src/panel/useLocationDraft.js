@@ -3,6 +3,7 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
 import { geocodeReverse, geocodeSearch } from '../geocoding';
 import { announceResult } from '../announce';
+import { geolocationErrorMessage } from '../geolocation-errors';
 import {
 	classifySearchInput,
 	parseGoogleMapsUrl,
@@ -296,7 +297,16 @@ export default function useLocationDraft(initial) {
 			}
 			geocodeReverse(roundedLat, roundedLng)
 				.then((result) => {
-					if (!live() || !result) {
+					if (!live()) {
+						return;
+					}
+					if (!result) {
+						speak(
+							__(
+								'Coordinates set. No place name found.',
+								'geotagr'
+							)
+						);
 						return;
 					}
 					setFields((prev) => ({
@@ -441,10 +451,7 @@ export default function useLocationDraft(initial) {
 					return;
 				}
 				setLocating(false);
-				setError(
-					err?.message ||
-						__('Could not retrieve your location.', 'geotagr')
-				);
+				setError(geolocationErrorMessage(err));
 			}
 		);
 	}, [pickPoint]);

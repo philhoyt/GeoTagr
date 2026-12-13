@@ -140,6 +140,27 @@ describe('useLocationDraft()', () => {
 		expect(draft.isReady).toBe(true);
 	});
 
+	it('announces a point with no place name', async () => {
+		geocodeReverse.mockResolvedValue(null);
+		mount();
+		act(() => draft.pickPoint(10, 20));
+		await flush(0);
+		expect(speak).toHaveBeenCalledWith(
+			'Coordinates set. No place name found.'
+		);
+		expect(draft.reversing).toBe(false);
+	});
+
+	it('shows a translated geolocation error', () => {
+		navigator.geolocation = {
+			getCurrentPosition: (ok, fail) =>
+				fail({ code: 3, message: 'Timeout expired' }),
+		};
+		mount();
+		act(() => draft.locate());
+		expect(draft.error).toBe('Location request timed out.');
+	});
+
 	it('drops a reverse answer that arrives after a newer search pick', async () => {
 		const lookup = deferred();
 		geocodeReverse.mockReturnValue(lookup.promise);

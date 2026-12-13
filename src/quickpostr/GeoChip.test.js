@@ -9,6 +9,7 @@ import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 import { speak } from '@wordpress/a11y';
 import GeoChip from './GeoChip';
+import { resetNominatimPacing } from '../nominatim';
 
 jest.mock('@wordpress/a11y', () => ({ speak: jest.fn() }));
 
@@ -77,6 +78,7 @@ function failDetect(error) {
 }
 
 beforeEach(() => {
+	resetNominatimPacing();
 	jest.useFakeTimers();
 	container = document.createElement('div');
 	document.body.appendChild(container);

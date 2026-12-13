@@ -2,51 +2,20 @@ import { useState, useRef, useEffect, useId } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
 import useGeoLocation from './useGeoLocation';
-import useNominatimSearch from './useNominatimSearch';
+import useGeocodeSearch from './useGeocodeSearch';
+import { geolocationErrorMessage } from '../geolocation-errors';
 
 /**
- * GeolocationPositionError codes, as the Geolocation API defines them. Read
- * here rather than from the global, which not every environment exposes.
- */
-const GEOLOCATION_ERROR = {
-	PERMISSION_DENIED: 1,
-	POSITION_UNAVAILABLE: 2,
-	TIMEOUT: 3,
-};
-
-/**
- * The message shown when detect() fails.
+ * The message shown when detect() fails: what went wrong, then where to go.
  *
  * @param {?{code?: number, message?: string}} err GeolocationPositionError, or Error('geolocation-unavailable').
  * @return {string} Translated message pointing the user at search.
  */
 function detectErrorMessage(err) {
-	switch (err?.code) {
-		case GEOLOCATION_ERROR.PERMISSION_DENIED:
-			return __(
-				'Location permission denied. Search for a place instead.',
-				'geotagr'
-			);
-		case GEOLOCATION_ERROR.POSITION_UNAVAILABLE:
-			return __(
-				'Location unavailable. Search for a place instead.',
-				'geotagr'
-			);
-		case GEOLOCATION_ERROR.TIMEOUT:
-			return __(
-				'Location request timed out. Search for a place instead.',
-				'geotagr'
-			);
-	}
-	if (err?.message === 'geolocation-unavailable') {
-		return __(
-			'Geolocation is not supported by your browser. Search for a place instead.',
-			'geotagr'
-		);
-	}
-	return __(
-		'Could not detect your location. Search for a place instead.',
-		'geotagr'
+	return sprintf(
+		/* translators: %s: why the location could not be detected, one sentence. */
+		__('%s Search for a place instead.', 'geotagr'),
+		geolocationErrorMessage(err)
 	);
 }
 
@@ -261,7 +230,7 @@ function GeoChipHeader({
  * @param {(event: Event) => void}         props.onSearchChange  Field change handler.
  * @param {(event: KeyboardEvent) => void} props.onSearchKeyDown Field keydown handler.
  * @param {() => void}                     props.onSearch        Runs the search.
- * @param {Object}                         props.search          useNominatimSearch() state: results, loading, hasSearched, usesNominatim.
+ * @param {Object}                         props.search          useGeocodeSearch() state: results, loading, hasSearched, usesNominatim.
  * @param {(result: Object) => void}       props.onPick          Attaches a result.
  * @param {() => void}                     props.onUseTypedName  Attaches the typed name.
  */
@@ -432,7 +401,7 @@ export default function GeoChip({
 	const [query, setQuery] = useState('');
 	const [error, setError] = useState('');
 	const { detect, loading: detecting } = useGeoLocation(geocoding);
-	const searchState = useNominatimSearch(geocoding);
+	const searchState = useGeocodeSearch(geocoding);
 	const { loading, search, clearResults } = searchState;
 	const toggleRef = useRef(null);
 	const searchRef = useRef(null);
