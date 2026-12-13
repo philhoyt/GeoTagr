@@ -119,3 +119,6 @@ jobs:
 
       - name: PHPUnit (fails under 80% line coverage of includes/)
         run: npm run test:php:coverage
+
+      - name: PHPUnit on multisite
+        run: npm run test:php:multisite

@@ -26,6 +26,7 @@
     "env:stop": "wp-env stop",
     "env:clean": "wp-env clean",
     "test:php": "wp-env run tests-cli --env-cwd \"wp-content/plugins/$(basename \"$PWD\")\" -- vendor/bin/phpunit",
+    "test:php:multisite": "wp-env run tests-cli --env-cwd \"wp-content/plugins/$(basename \"$PWD\")\" -- env WP_MULTISITE=1 vendor/bin/phpunit",
     "test:php:coverage": "wp-env run tests-cli --env-cwd \"wp-content/plugins/$(basename \"$PWD\")\" -- vendor/bin/phpunit --coverage-clover coverage/clover.xml && php bin/coverage-floor.php coverage/clover.xml 80"
   },
   "keywords": [],
