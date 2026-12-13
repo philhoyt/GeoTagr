@@ -226,6 +226,38 @@ class Test_QuickPostr_Integration extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A post type GeoTagr is not enabled on is left untouched.
+	 */
+	public function test_save_skips_a_post_type_geotagr_is_not_on(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$page = get_post( self::factory()->post->create( array( 'post_type' => 'page' ) ) );
+
+		$this->assertNull( QuickPostr::save( array( 'place' => 'Somewhere' ), $page ) );
+		$this->assertSame( '', get_post_meta( $page->ID, '_geo_tagr_place', true ) );
+		$this->assertSame( array(), $this->saved );
+	}
+
+	/**
+	 * An out-of-range coordinate is dropped; the rest of the value is kept.
+	 */
+	public function test_save_drops_an_out_of_range_coordinate(): void {
+		$post = $this->own_post();
+
+		QuickPostr::save(
+			array(
+				'lat'   => 91,
+				'lng'   => -81.6944,
+				'place' => 'Nowhere',
+			),
+			$post
+		);
+
+		$this->assertSame( '', get_post_meta( $post->ID, '_geo_tagr_lat', true ) );
+		$this->assertEqualsWithDelta( -81.6944, (float) get_post_meta( $post->ID, '_geo_tagr_lng', true ), 0.0001 );
+		$this->assertSame( 'Nowhere', get_post_meta( $post->ID, '_geo_tagr_place', true ) );
+	}
+
+	/**
 	 * The chip is told to use Google only when the proxy has a key to use.
 	 */
 	public function test_config_reports_google_only_with_a_saved_key(): void {

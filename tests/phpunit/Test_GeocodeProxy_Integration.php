@@ -278,6 +278,49 @@ class Test_GeocodeProxy_Integration extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Past the per-user budget the proxy answers 429 without calling Google.
+	 */
+	public function test_rate_limit_returns_429(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->use_google();
+		add_filter( 'geo_tagr_rate_limit', static fn(): int => 2 );
+
+		foreach ( array( 'One', 'Two' ) as $query ) {
+			$ok = $this->get(
+				array(
+					'type'  => 'forward',
+					'query' => $query,
+				)
+			);
+			$this->assertSame( 200, $ok->get_status() );
+		}
+
+		$limited = $this->get(
+			array(
+				'type'  => 'forward',
+				'query' => 'Three',
+			)
+		);
+
+		$this->assertSame( 429, $limited->get_status() );
+		$this->assertSame( 'geotagr_rate_limited', $limited->get_data()['code'] );
+		$this->assertCount( 2, $this->http_calls );
+
+		// Another user has a budget of their own.
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$this->assertSame(
+			200,
+			$this->get(
+				array(
+					'type'  => 'forward',
+					'query' => 'Four',
+				)
+			)->get_status()
+		);
+		remove_all_filters( 'geo_tagr_rate_limit' );
+	}
+
+	/**
 	 * Reverse: uses Nearby Search (New) for the name and Geocoding for the address.
 	 */
 	public function test_reverse_uses_nearby_search_new(): void {

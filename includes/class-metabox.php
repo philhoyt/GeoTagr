@@ -176,8 +176,9 @@ class Metabox {
 	 *              a user who cannot edit the post, or a post type GeoTagr is not on.
 	 */
 	private function should_save( int $post_id ): bool {
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$nonce = isset( $_POST[ self::NONCE_FIELD ] ) ? wp_unslash( $_POST[ self::NONCE_FIELD ] ) : '';
+		$nonce = isset( $_POST[ self::NONCE_FIELD ] ) && is_string( $_POST[ self::NONCE_FIELD ] )
+			? sanitize_key( wp_unslash( $_POST[ self::NONCE_FIELD ] ) )
+			: '';
 
 		if ( ! wp_verify_nonce( $nonce, self::NONCE_ACTION ) ) {
 			return false;

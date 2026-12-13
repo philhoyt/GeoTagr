@@ -161,9 +161,14 @@ class QuickPostr {
 			return new \WP_Error( 'geo_tagr_forbidden', __( 'You are not allowed to set a location on this post.', 'geotagr' ) );
 		}
 
+		// The same scope as the metabox: only post types GeoTagr is on.
+		if ( ! in_array( $post->post_type, Settings::allowed_post_types(), true ) ) {
+			return null;
+		}
+
 		$meta = array(
-			Meta::KEY_LAT     => isset( $value['lat'] ) ? (float) $value['lat'] : null,
-			Meta::KEY_LNG     => isset( $value['lng'] ) ? (float) $value['lng'] : null,
+			Meta::KEY_LAT     => self::coordinate( $value['lat'] ?? null, Meta::MAX_LAT ),
+			Meta::KEY_LNG     => self::coordinate( $value['lng'] ?? null, Meta::MAX_LNG ),
 			Meta::KEY_PLACE   => isset( $value['place'] ) ? sanitize_text_field( (string) $value['place'] ) : null,
 			Meta::KEY_ADDRESS => isset( $value['address'] ) ? sanitize_text_field( (string) $value['address'] ) : null,
 		);
@@ -185,6 +190,25 @@ class QuickPostr {
 		}
 
 		return null;
+	}
+
+	/**
+	 * A submitted coordinate to store, or null to leave the key alone.
+	 *
+	 * The schema already bounds the value under QuickPostr's contract; the
+	 * range is checked again so a caller that skips the schema cannot store
+	 * an impossible position.
+	 *
+	 * @param mixed $value Submitted value.
+	 * @param int   $limit Largest absolute value.
+	 * @return float|null
+	 */
+	private static function coordinate( mixed $value, int $limit ): ?float {
+		if ( ! is_numeric( $value ) || abs( (float) $value ) > $limit ) {
+			return null;
+		}
+
+		return (float) $value;
 	}
 
 	/**
