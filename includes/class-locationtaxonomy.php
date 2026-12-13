@@ -126,6 +126,8 @@ class LocationTaxonomy {
 	 *
 	 * @since 0.12.0 Skips posts that are not published; names a term after
 	 *               its slug, not the street address, when there is no place.
+	 * @since 0.14.0 A post joins a term another post already uses without
+	 *               renaming it or overwriting its details.
 	 *
 	 * @param int                                                                          $post_id Post ID.
 	 * @param array{lat: float|null, lng: float|null, place: string, address: string}|null $meta    Saved meta, or null when cleared.
@@ -136,38 +138,27 @@ class LocationTaxonomy {
 			return;
 		}
 
-		$slug = self::slug_for( $meta['lat'], $meta['lng'] );
-		$name = ! empty( $meta['place'] ) ? $meta['place'] : $slug;
-		$term = get_term_by( 'slug', $slug, self::TAXONOMY );
+		$slug     = self::slug_for( $meta['lat'], $meta['lng'] );
+		$name     = ! empty( $meta['place'] ) ? $meta['place'] : $slug;
+		$term     = get_term_by( 'slug', $slug, self::TAXONOMY );
+		$describe = ! $term instanceof \WP_Term || self::may_describe( $term, $post_id, $meta );
 
 		if ( ! $term instanceof \WP_Term ) {
-			$result = wp_insert_term(
-				$name,
-				self::TAXONOMY,
-				array( 'slug' => $slug )
-			);
-
-			if ( is_wp_error( $result ) ) {
-				return;
-			}
-
-			$term = get_term( $result['term_id'], self::TAXONOMY );
-
-			if ( ! $term instanceof \WP_Term ) {
-				return;
-			}
-		} elseif ( $term->name !== $name ) {
-			wp_update_term( $term->term_id, self::TAXONOMY, array( 'name' => $name ) );
-			$term = get_term( $term->term_id, self::TAXONOMY );
-			if ( ! $term instanceof \WP_Term ) {
-				return;
-			}
+			$term = self::insert_term( $slug, $name );
+		} elseif ( $describe ) {
+			$term = self::rename_term( $term, $name );
 		}
 
-		update_term_meta( $term->term_id, Meta::KEY_LAT, $meta['lat'] );
-		update_term_meta( $term->term_id, Meta::KEY_LNG, $meta['lng'] );
-		update_term_meta( $term->term_id, Meta::KEY_PLACE, $meta['place'] );
-		update_term_meta( $term->term_id, Meta::KEY_ADDRESS, $meta['address'] );
+		if ( ! $term instanceof \WP_Term ) {
+			return;
+		}
+
+		if ( $describe ) {
+			update_term_meta( $term->term_id, Meta::KEY_LAT, $meta['lat'] );
+			update_term_meta( $term->term_id, Meta::KEY_LNG, $meta['lng'] );
+			update_term_meta( $term->term_id, Meta::KEY_PLACE, $meta['place'] );
+			update_term_meta( $term->term_id, Meta::KEY_ADDRESS, $meta['address'] );
+		}
 
 		wp_set_object_terms( $post_id, $term->term_id, self::TAXONOMY );
 
@@ -186,6 +177,73 @@ class LocationTaxonomy {
 		 * @param \WP_Term $term    The assigned location term.
 		 */
 		do_action( 'geo_tagr_location_term_assigned', $post_id, $term );
+	}
+
+	/**
+	 * Create the term for a location.
+	 *
+	 * @since 0.14.0
+	 *
+	 * @param string $slug Term slug from `slug_for()`.
+	 * @param string $name Term name.
+	 * @return \WP_Term|null The new term, or null when it could not be created.
+	 */
+	private static function insert_term( string $slug, string $name ): ?\WP_Term {
+		$result = wp_insert_term( $name, self::TAXONOMY, array( 'slug' => $slug ) );
+		if ( is_wp_error( $result ) ) {
+			return null;
+		}
+
+		$term = get_term( $result['term_id'], self::TAXONOMY );
+
+		return $term instanceof \WP_Term ? $term : null;
+	}
+
+	/**
+	 * Whether a post may set the name and details of a term it shares.
+	 *
+	 * Posts within about 11 m share one term, so the first post to use it
+	 * names it and later posts only join it. A post may still describe the
+	 * term when no other post uses it (its own edits keep the term current)
+	 * or when the term has no place name yet and this post brings one.
+	 *
+	 * @since 0.14.0
+	 *
+	 * @param \WP_Term                                                                $term    The existing term.
+	 * @param int                                                                     $post_id Post being synced.
+	 * @param array{lat: float|null, lng: float|null, place: string, address: string} $meta    The post's meta.
+	 */
+	private static function may_describe( \WP_Term $term, int $post_id, array $meta ): bool {
+		if ( $term->name === $term->slug && '' !== $meta['place'] ) {
+			return true;
+		}
+
+		$users = get_objects_in_term( $term->term_id, self::TAXONOMY );
+		if ( is_wp_error( $users ) ) {
+			return false;
+		}
+
+		return array() === array_diff( array_map( 'intval', $users ), array( $post_id ) );
+	}
+
+	/**
+	 * Rename a term when its name differs.
+	 *
+	 * @since 0.14.0
+	 *
+	 * @param \WP_Term $term The term.
+	 * @param string   $name The name it should have.
+	 * @return \WP_Term|null The current term, or null when it could not be read back.
+	 */
+	private static function rename_term( \WP_Term $term, string $name ): ?\WP_Term {
+		if ( $term->name === $name ) {
+			return $term;
+		}
+
+		wp_update_term( $term->term_id, self::TAXONOMY, array( 'name' => $name ) );
+		$term = get_term( $term->term_id, self::TAXONOMY );
+
+		return $term instanceof \WP_Term ? $term : null;
 	}
 
 	/**

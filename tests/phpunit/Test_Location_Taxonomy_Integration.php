@@ -101,6 +101,74 @@ class Test_Location_Taxonomy_Integration extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A second post at the same spot joins the term without renaming it or
+	 * replacing its details (ARC-05).
+	 */
+	public function test_second_post_does_not_rewrite_shared_term(): void {
+		$location = new LocationTaxonomy();
+		$first    = self::factory()->post->create();
+		$second   = self::factory()->post->create();
+
+		$location->sync( $first, $this->make_meta() );
+		$location->sync(
+			$second,
+			array(
+				'lat'     => self::LAT + 0.00002,
+				'lng'     => self::LNG,
+				'place'   => 'Cafe Patio',
+				'address' => '2 Patio Way',
+			)
+		);
+
+		$term = LocationTaxonomy::get_term_for_post( $second );
+		$this->assertSame( LocationTaxonomy::get_term_for_post( $first )->term_id, $term->term_id );
+		$this->assertSame( 'Cleveland, OH', $term->name );
+		$this->assertSame( 'Cleveland, OH', get_term_meta( $term->term_id, '_geo_tagr_place', true ) );
+		$this->assertSame( 'Cleveland, Cuyahoga County, Ohio, United States', get_term_meta( $term->term_id, '_geo_tagr_address', true ) );
+		$this->assertEqualsWithDelta( self::LAT, (float) get_term_meta( $term->term_id, '_geo_tagr_lat', true ), 0.000001 );
+	}
+
+	/**
+	 * A term named after its slug takes the first place name a post brings.
+	 */
+	public function test_unnamed_shared_term_takes_first_place_name(): void {
+		$location = new LocationTaxonomy();
+		$first    = self::factory()->post->create();
+		$second   = self::factory()->post->create();
+		$unnamed  = array_merge(
+			$this->make_meta(),
+			array(
+				'place'   => '',
+				'address' => '',
+			)
+		);
+
+		$location->sync( $first, $unnamed );
+		$location->sync( $second, $this->make_meta() );
+
+		$term = LocationTaxonomy::get_term_for_post( $first );
+		$this->assertSame( 'Cleveland, OH', $term->name );
+		$this->assertSame( 'Cleveland, OH', get_term_meta( $term->term_id, '_geo_tagr_place', true ) );
+	}
+
+	/**
+	 * Once the naming post leaves, the post left using the term may rename it.
+	 */
+	public function test_sole_remaining_post_may_rename_term(): void {
+		$location = new LocationTaxonomy();
+		$first    = self::factory()->post->create();
+		$second   = self::factory()->post->create();
+		$renamed  = array_merge( $this->make_meta(), array( 'place' => 'Cafe Patio' ) );
+
+		$location->sync( $first, $this->make_meta() );
+		$location->sync( $second, $renamed );
+		$location->sync( $first, null );
+		$location->sync( $second, $renamed );
+
+		$this->assertSame( 'Cafe Patio', LocationTaxonomy::get_term_for_post( $second )->name );
+	}
+
+	/**
 	 * Passing null meta removes the term assignment but keeps the term itself.
 	 */
 	public function test_sync_removes_assignment_when_meta_cleared(): void {
