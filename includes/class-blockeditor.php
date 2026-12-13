@@ -75,8 +75,10 @@ class BlockEditor {
 	/**
 	 * Print window.geoTagrData before a script, for src/geocoding.js.
 	 *
-	 * No API key is sent: Google is called through the server-side proxy,
-	 * so the browser only learns whether a key is saved.
+	 * The geocoding key is never sent: Google is called through the
+	 * server-side proxy, so the browser only learns whether a key is saved.
+	 * The separate browser Maps key is sent, when Google is in use, because
+	 * the Google map runs in the browser.
 	 *
 	 * @param string $handle Script handle the data is printed before.
 	 */
@@ -91,10 +93,34 @@ class BlockEditor {
 					'geocodingProvider' => $provider,
 					'geocodingHasKey'   => Settings::has_api_key(),
 					'proxyUrl'          => GeocodeProxy::url(),
+					'linkResolverUrl'   => MapLinkResolver::url(),
 					'nonce'             => wp_create_nonce( 'wp_rest' ),
-				)
+				) + self::google_map_data()
 			) . ';',
 			'before'
 		);
+	}
+
+	/**
+	 * Settings the browser needs to draw a Google map.
+	 *
+	 * Empty unless Google is the effective provider: a Nominatim site never
+	 * receives a Google key. The settings link is only for users who can
+	 * open the settings page.
+	 *
+	 * @return array{googleMapsKey?: string, googleMapId?: string, settingsUrl?: string}
+	 */
+	private static function google_map_data(): array {
+		if ( 'google' !== Settings::effective_provider() ) {
+			return array();
+		}
+		$data = array(
+			'googleMapsKey' => (string) Settings::get( 'google_maps_key', '' ),
+			'googleMapId'   => (string) Settings::get( 'google_map_id', '' ),
+		);
+		if ( current_user_can( 'manage_options' ) ) {
+			$data['settingsUrl'] = admin_url( 'options-general.php?page=' . Settings::OPTION_GROUP );
+		}
+		return $data;
 	}
 }

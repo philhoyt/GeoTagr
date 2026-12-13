@@ -2,7 +2,12 @@
  * Unit tests for the provider-aware geocoding module.
  */
 
-import { config, geocodeForward, geocodeReverse } from './geocoding';
+import {
+	config,
+	geocodeForward,
+	geocodeReverse,
+	geocodeSearch,
+} from './geocoding';
 
 function mockFetch(responses) {
 	const calls = [];
@@ -174,5 +179,108 @@ describe('nominatim', () => {
 			name: '',
 			address: 'I-90, Ohio',
 		});
+	});
+});
+
+describe('geocodeSearch()', () => {
+	afterEach(() => {
+		delete window.geoTagrData;
+		delete global.fetch;
+	});
+
+	function respondWith(status, body) {
+		const calls = [];
+		global.fetch = jest.fn((url) => {
+			calls.push(String(url));
+			return Promise.resolve({
+				ok: status >= 200 && status < 300,
+				status,
+				statusText: `HTTP ${status}`,
+				json: () => Promise.resolve(body),
+			});
+		});
+		return calls;
+	}
+
+	it('nominatim: asks for five results in one request and maps them', async () => {
+		const calls = respondWith(200, [
+			{
+				lat: '41.48',
+				lon: '-81.70',
+				name: 'West Side Market',
+				display_name: 'West Side Market, Cleveland, Ohio',
+			},
+			{ lat: '1', lon: '2', name: '', display_name: 'Lorain Ave, Ohio' },
+		]);
+		const results = await geocodeSearch('West Side  Market');
+		expect(calls).toHaveLength(1);
+		expect(calls[0]).toContain('limit=5');
+		expect(calls[0]).toContain('q=West%20Side%20Market');
+		expect(results).toEqual([
+			{
+				lat: 41.48,
+				lng: -81.7,
+				name: 'West Side Market',
+				address: 'West Side Market, Cleveland, Ohio',
+			},
+			{ lat: 1, lng: 2, name: 'Lorain Ave', address: 'Lorain Ave, Ohio' },
+		]);
+	});
+
+	it('nominatim: does not retry without a unit number', async () => {
+		const calls = respondWith(200, []);
+		expect(await geocodeSearch('1 Main St Suite 200')).toEqual([]);
+		expect(calls).toHaveLength(1);
+	});
+
+	it.each([429, 500])('nominatim: rejects on HTTP %i', async (status) => {
+		respondWith(status, { error: 'nope' });
+		await expect(geocodeSearch('x')).rejects.toThrow();
+	});
+
+	it('nominatim: rejects on a non-array body', async () => {
+		respondWith(200, { error: 'Unable to geocode' });
+		await expect(geocodeSearch('x')).rejects.toThrow();
+	});
+
+	describe('google', () => {
+		beforeEach(() => {
+			window.geoTagrData = {
+				geocodingProvider: 'google',
+				geocodingHasKey: true,
+				proxyUrl: 'https://example.test/wp-json/geotagr/v1/geocode',
+				nonce: 'abc',
+			};
+		});
+
+		it('returns the proxy array', async () => {
+			const calls = respondWith(200, [
+				{ lat: 1, lng: 2, name: 'A', address: 'A st' },
+			]);
+			expect(await geocodeSearch('a')).toEqual([
+				{ lat: 1, lng: 2, name: 'A', address: 'A st' },
+			]);
+			expect(calls[0]).toContain('type=forward');
+		});
+
+		it('maps the ZERO_RESULTS object to an empty list', async () => {
+			respondWith(200, { results: [], google_status: 'ZERO_RESULTS' });
+			expect(await geocodeSearch('nowhere')).toEqual([]);
+		});
+
+		it('rejects on an error body', async () => {
+			respondWith(502, { message: 'Upstream failed' });
+			await expect(geocodeSearch('a')).rejects.toThrow('Upstream failed');
+		});
+	});
+
+	it('uses nominatim for google without a saved key', async () => {
+		window.geoTagrData = {
+			geocodingProvider: 'google',
+			geocodingHasKey: false,
+		};
+		const calls = respondWith(200, []);
+		await geocodeSearch('a');
+		expect(calls[0]).toContain('nominatim.openstreetmap.org/search');
 	});
 });

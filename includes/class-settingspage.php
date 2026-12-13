@@ -112,6 +112,31 @@ class SettingsPage {
 			self::SECTION,
 			array( 'label_for' => 'geotagr-api-key' )
 		);
+
+		// Rows for the Google map, hidden by src/settings unless Google is selected.
+		add_settings_field(
+			'google_maps_key',
+			__( 'Google Maps browser key', 'geotagr' ),
+			array( $this, 'render_maps_key_field' ),
+			self::PAGE,
+			self::SECTION,
+			array(
+				'label_for' => 'geotagr-maps-key',
+				'class'     => 'geotagr-google-only',
+			)
+		);
+
+		add_settings_field(
+			'google_map_id',
+			__( 'Google Map ID', 'geotagr' ),
+			array( $this, 'render_map_id_field' ),
+			self::PAGE,
+			self::SECTION,
+			array(
+				'label_for' => 'geotagr-map-id',
+				'class'     => 'geotagr-google-only',
+			)
+		);
 	}
 
 	/**
@@ -297,6 +322,50 @@ class SettingsPage {
 
 		<?php
 		self::render_google_key_instructions();
+	}
+
+	/**
+	 * Render the browser key used to draw the Google map in the editor.
+	 */
+	public function render_maps_key_field(): void {
+		printf(
+			'<input type="text" id="geotagr-maps-key" name="%s[google_maps_key]" value="%s" class="regular-text" autocomplete="off" spellcheck="false" aria-describedby="geotagr-maps-key-description">',
+			esc_attr( Settings::OPTION ),
+			esc_attr( (string) Settings::get( 'google_maps_key' ) )
+		);
+		?>
+		<p class="description" id="geotagr-maps-key-description">
+			<?php esc_html_e( 'Draws the Google map in the post editor. Google\'s terms do not allow its results on other maps, so with Google selected and no browser key saved, the editor shows no map.', 'geotagr' ); ?>
+		</p>
+		<p class="description">
+			<?php esc_html_e( 'This key is sent to the browser, so use a separate key from the one above: under Application restrictions choose Websites and add this site\'s address (for example https://example.com/*), and under API restrictions select only Maps JavaScript API. Google allows one kind of application restriction per key, which is why the server key cannot be reused.', 'geotagr' ); ?>
+		</p>
+		<?php
+	}
+
+	/**
+	 * Render the Map ID used by the Google map's draggable marker.
+	 */
+	public function render_map_id_field(): void {
+		printf(
+			'<input type="text" id="geotagr-map-id" name="%s[google_map_id]" value="%s" class="regular-text" autocomplete="off" spellcheck="false" aria-describedby="geotagr-map-id-description">',
+			esc_attr( Settings::OPTION ),
+			esc_attr( (string) Settings::get( 'google_map_id' ) )
+		);
+		?>
+		<p class="description" id="geotagr-map-id-description">
+			<?php
+			echo wp_kses(
+				sprintf(
+					/* translators: %s: link to Google's guide to creating a Map ID. */
+					__( 'Optional. The editor\'s draggable marker needs a Map ID; see %s. Left empty, Google\'s demo Map ID is used, which Google says is not meant for production sites.', 'geotagr' ),
+					self::external_link( 'https://developers.google.com/maps/documentation/javascript/map-ids/get-map-id', __( 'Google\'s Map ID guide', 'geotagr' ) )
+				),
+				self::EXTERNAL_LINK_KSES
+			);
+			?>
+		</p>
+		<?php
 	}
 
 	/**

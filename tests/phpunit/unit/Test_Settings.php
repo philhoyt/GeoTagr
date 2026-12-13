@@ -144,6 +144,53 @@ class Test_Settings extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The Google map settings default to empty strings.
+	 */
+	public function test_google_map_settings_default_empty(): void {
+		delete_option( 'geotagr_settings' );
+		$this->assertSame( '', Settings::get( 'google_maps_key' ) );
+		$this->assertSame( '', Settings::get( 'google_map_id' ) );
+	}
+
+	/**
+	 * The Maps key is stripped of tags; the Map ID keeps only ID characters.
+	 */
+	public function test_sanitize_google_map_settings(): void {
+		$result = ( new Settings() )->sanitize(
+			array(
+				'google_maps_key' => '<b>AIza</b>Key ',
+				'google_map_id'   => 'abc_12-3"><script>',
+			)
+		);
+
+		$this->assertSame( 'AIzaKey', $result['google_maps_key'] );
+		$this->assertSame( 'abc_12-3', $result['google_map_id'] );
+	}
+
+	/**
+	 * The Maps key and Map ID fields render with their saved values.
+	 */
+	public function test_google_map_fields_render_saved_values(): void {
+		update_option(
+			'geotagr_settings',
+			array(
+				'google_maps_key' => 'AIza-browser',
+				'google_map_id'   => 'map123',
+			)
+		);
+		$page = new SettingsPage();
+
+		ob_start();
+		$page->render_maps_key_field();
+		$page->render_map_id_field();
+		$html = (string) ob_get_clean();
+
+		$this->assertStringContainsString( 'name="geotagr_settings[google_maps_key]" value="AIza-browser"', $html );
+		$this->assertStringContainsString( 'name="geotagr_settings[google_map_id]" value="map123"', $html );
+		$this->assertStringContainsString( 'Maps JavaScript API', $html );
+	}
+
+	/**
 	 * The API key renders as a masked field with autocomplete off and a reveal toggle.
 	 */
 	public function test_api_key_field_is_masked_with_toggle(): void {

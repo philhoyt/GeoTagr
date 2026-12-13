@@ -11,7 +11,8 @@ module.exports = {
 	testEnvironment: 'jsdom',
 	// Unit tests only: Playwright owns tests/e2e/*.spec.js.
 	testMatch: [ '**/?(*.)test.[jt]s?(x)' ],
-	testPathIgnorePatterns: [ '/node_modules/', '<rootDir>/vendor/' ],
+	// .claude/ holds the desktop app's git worktrees: other checkouts' tests.
+	testPathIgnorePatterns: [ '/node_modules/', '<rootDir>/vendor/', '<rootDir>/.claude/' ],
 	moduleNameMapper: {
 		'\\.(scss|css)$': '<rootDir>/tests/js/style-mock.js',
 	},

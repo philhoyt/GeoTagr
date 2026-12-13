@@ -98,11 +98,12 @@ class Test_Admin_Wiring_Integration extends WP_UnitTestCase {
 		$this->assertStringEndsWith( 'build/classic.js', wp_scripts()->registered['geo-tagr-classic']->src );
 
 		$data = $this->inline_data( 'geo-tagr-classic' );
-		$this->assertSame( array( 'version', 'geocodingProvider', 'geocodingHasKey', 'proxyUrl', 'nonce' ), array_keys( $data ) );
+		$this->assertSame( array( 'version', 'geocodingProvider', 'geocodingHasKey', 'proxyUrl', 'linkResolverUrl', 'nonce' ), array_keys( $data ) );
 		$this->assertSame( GEOTAGR_VERSION, $data['version'] );
 		$this->assertSame( 'nominatim', $data['geocodingProvider'] );
 		$this->assertFalse( $data['geocodingHasKey'] );
 		$this->assertSame( rest_url( 'geotagr/v1/geocode' ), $data['proxyUrl'] );
+		$this->assertSame( rest_url( 'geotagr/v1/resolve-link' ), $data['linkResolverUrl'] );
 		$this->assertNotSame( '', $data['nonce'] );
 	}
 
@@ -141,6 +142,49 @@ class Test_Admin_Wiring_Integration extends WP_UnitTestCase {
 		$data = $this->inline_data( 'geo-tagr-classic' );
 		$this->assertArrayNotHasKey( 'geocodingApiKey', $data );
 		$this->assertTrue( $data['geocodingHasKey'] );
+	}
+
+	/**
+	 * With Google in use, the browser Maps key, Map ID and (for admins) the
+	 * settings link reach the editor; the geocoding key still does not.
+	 */
+	public function test_inline_data_passes_google_map_settings_for_google(): void {
+		update_option(
+			'geotagr_settings',
+			array(
+				'geocoding_provider' => 'google',
+				'geocoding_api_key'  => 'g-secret',
+				'google_maps_key'    => 'AIza-browser',
+				'google_map_id'      => 'map123',
+			)
+		);
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->load_block_editor();
+
+		$data = $this->inline_data( 'geo-tagr-panel' );
+		$this->assertSame( 'AIza-browser', $data['googleMapsKey'] );
+		$this->assertSame( 'map123', $data['googleMapId'] );
+		$this->assertStringContainsString( 'options-general.php?page=geotagr-settings', $data['settingsUrl'] );
+		$this->assertStringNotContainsString( 'g-secret', wp_json_encode( $data ) );
+	}
+
+	/**
+	 * A Nominatim site, or Google without a geocoding key, gets no Google map data.
+	 */
+	public function test_inline_data_omits_google_map_settings_without_google(): void {
+		update_option(
+			'geotagr_settings',
+			array(
+				'geocoding_provider' => 'google',
+				'geocoding_api_key'  => '',
+				'google_maps_key'    => 'AIza-browser',
+			)
+		);
+		$this->load_block_editor();
+
+		$data = $this->inline_data( 'geo-tagr-panel' );
+		$this->assertArrayNotHasKey( 'googleMapsKey', $data );
+		$this->assertArrayNotHasKey( 'settingsUrl', $data );
 	}
 
 	/**
@@ -217,15 +261,20 @@ class Test_Admin_Wiring_Integration extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The key instructions keep their external links, announced as opening a new tab.
+	 * The key instructions and Map ID help keep their external links, announced as opening a new tab.
 	 */
 	public function test_settings_page_key_instructions_keep_external_links(): void {
 		$html = $this->render_settings_page();
 
-		foreach ( array( 'https://console.cloud.google.com/', 'https://console.cloud.google.com/apis/credentials' ) as $url ) {
+		$urls = array(
+			'https://console.cloud.google.com/',
+			'https://console.cloud.google.com/apis/credentials',
+			'https://developers.google.com/maps/documentation/javascript/map-ids/get-map-id',
+		);
+		foreach ( $urls as $url ) {
 			$this->assertStringContainsString( '<a href="' . $url . '" rel="noopener" target="_blank">', $html );
 		}
-		$this->assertSame( 2, substr_count( $html, '<span class="screen-reader-text"> (opens in a new tab)</span>' ) );
+		$this->assertSame( 3, substr_count( $html, '<span class="screen-reader-text"> (opens in a new tab)</span>' ) );
 		$this->assertStringContainsString( 'id="geotagr-key-instructions-google"', $html );
 		$this->assertStringNotContainsString( 'geotagr-key-instructions-mapbox', $html );
 	}
