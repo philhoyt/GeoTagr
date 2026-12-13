@@ -359,6 +359,154 @@ function useSearchAnnouncement(loading, hasSearched, count) {
 }
 
 /**
+ * Handlers for the search field: typing, Enter and the Search button.
+ *
+ * Typing only updates the field. Geocoding runs on Enter or the Search
+ * button: Nominatim's usage policy forbids search-as-you-type, and an
+ * explicit search also stops every keystroke leaking to a third party.
+ * A search is biased towards the attached location, when there is one.
+ *
+ * @param {Object}                  args
+ * @param {string}                  args.query       Search field text.
+ * @param {(query: string) => void} args.setQuery    Search field setter.
+ * @param {Object}                  args.geoData     The attached location.
+ * @param {Object}                  args.searchState useGeocodeSearch() state.
+ * @return {{handleSearchChange: (event: Event) => void, runSearch: () => void, handleSearchKeyDown: (event: KeyboardEvent) => void}} Handlers.
+ */
+function searchFieldHandlers({ query, setQuery, geoData, searchState }) {
+	const { loading, search, clearResults } = searchState;
+
+	function handleSearchChange(event) {
+		const value = event.target.value;
+		setQuery(value);
+		if (!value.trim()) {
+			clearResults();
+		}
+	}
+
+	function runSearch() {
+		if (loading || !query.trim()) {
+			return;
+		}
+		const hasBias = geoData?.lat !== null && geoData?.lat !== undefined;
+		search(query, hasBias ? { lat: geoData.lat, lng: geoData.lng } : null);
+	}
+
+	function handleSearchKeyDown(event) {
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			runSearch();
+		}
+	}
+
+	return { handleSearchChange, runSearch, handleSearchKeyDown };
+}
+
+/**
+ * The chip's event handlers and its error line.
+ *
+ * Detecting, picking a result and using a typed name all commit the same
+ * way: the search resets, the panel closes if it was open, and focus goes
+ * back to the chip button.
+ *
+ * @param {Object}                     args
+ * @param {Object}                     args.geoData          { lat, lng, place, address, active }
+ * @param {(location: Object) => void} args.onLocationSelect Attaches a location.
+ * @param {() => void}                 args.onDismiss        Clears the location.
+ * @param {boolean}                    args.isOpen           Whether the panel is open.
+ * @param {() => void}                 args.onToggle         Opens or closes the panel.
+ * @param {Object}                     args.toggleRef        Ref for the chip button.
+ * @param {string}                     args.query            Search field text.
+ * @param {(query: string) => void}    args.setQuery         Search field setter.
+ * @param {() => Promise<Object>}      args.detect           useGeoLocation().detect.
+ * @param {boolean}                    args.detecting        Whether detection is running.
+ * @param {Object}                     args.searchState      useGeocodeSearch() state.
+ * @return {Object} error, and the handlers GeoChip passes down.
+ */
+function useGeoChipActions({
+	geoData,
+	onLocationSelect,
+	onDismiss,
+	isOpen,
+	onToggle,
+	toggleRef,
+	query,
+	setQuery,
+	detect,
+	detecting,
+	searchState,
+}) {
+	const [error, setError] = useState('');
+	const { clearResults } = searchState;
+
+	function resetSearch() {
+		setQuery('');
+		setError('');
+		clearResults();
+	}
+
+	function commit(result) {
+		onLocationSelect(result);
+		resetSearch();
+		if (isOpen) {
+			onToggle?.();
+		}
+		toggleRef.current?.focus();
+	}
+
+	function handleKeyDown(event) {
+		if (event.key === 'Escape' && isOpen) {
+			event.stopPropagation();
+			onToggle?.();
+			toggleRef.current?.focus();
+		}
+	}
+
+	async function handleDetect() {
+		// aria-disabled keeps the button focusable while busy; guard here.
+		if (detecting) {
+			return;
+		}
+		setError('');
+		try {
+			commit(await detect());
+		} catch (err) {
+			setError(detectErrorMessage(err));
+		}
+	}
+
+	const { handleSearchChange, runSearch, handleSearchKeyDown } =
+		searchFieldHandlers({ query, setQuery, geoData, searchState });
+
+	function handleUseTypedName() {
+		commit({
+			lat: geoData?.lat ?? null,
+			lng: geoData?.lng ?? null,
+			place: query.trim(),
+			address: geoData?.address ?? '',
+		});
+	}
+
+	function handleClear() {
+		resetSearch();
+		onDismiss();
+		toggleRef.current?.focus();
+	}
+
+	return {
+		error,
+		commit,
+		handleKeyDown,
+		handleDetect,
+		handleSearchChange,
+		runSearch,
+		handleSearchKeyDown,
+		handleUseTypedName,
+		handleClear,
+	};
+}
+
+/**
  * Location control for the QuickPostr composer meta bar.
  *
  * Rendered through GeoExtensionChip (see extension.js), which maps the
@@ -399,17 +547,15 @@ export default function GeoChip({
 	geocoding,
 }) {
 	const [query, setQuery] = useState('');
-	const [error, setError] = useState('');
 	const { detect, loading: detecting } = useGeoLocation(geocoding);
 	const searchState = useGeocodeSearch(geocoding);
-	const { loading, search, clearResults } = searchState;
 	const toggleRef = useRef(null);
 	const searchRef = useRef(null);
 	const panelId = useId();
 	const trimmedQuery = query.trim();
 
 	useSearchAnnouncement(
-		loading,
+		searchState.loading,
 		searchState.hasSearched,
 		searchState.results.length
 	);
@@ -422,88 +568,25 @@ export default function GeoChip({
 		}
 	}, [isOpen]);
 
-	function resetSearch() {
-		setQuery('');
-		setError('');
-		clearResults();
-	}
-
-	function commit(result) {
-		onLocationSelect(result);
-		resetSearch();
-		if (isOpen) {
-			onToggle?.();
-		}
-		toggleRef.current?.focus();
-	}
-
-	function handleKeyDown(event) {
-		if (event.key === 'Escape' && isOpen) {
-			event.stopPropagation();
-			onToggle?.();
-			toggleRef.current?.focus();
-		}
-	}
-
-	async function handleDetect() {
-		// aria-disabled keeps the button focusable while busy; guard here.
-		if (detecting) {
-			return;
-		}
-		setError('');
-		try {
-			commit(await detect());
-		} catch (err) {
-			setError(detectErrorMessage(err));
-		}
-	}
-
-	// Typing only updates the field. Geocoding runs on Enter or the Search
-	// button: Nominatim's usage policy forbids search-as-you-type, and an
-	// explicit search also stops every keystroke leaking to a third party.
-	function handleSearchChange(event) {
-		const value = event.target.value;
-		setQuery(value);
-		if (!value.trim()) {
-			clearResults();
-		}
-	}
-
-	function runSearch() {
-		if (loading || !trimmedQuery) {
-			return;
-		}
-		const hasBias = geoData?.lat !== null && geoData?.lat !== undefined;
-		search(query, hasBias ? { lat: geoData.lat, lng: geoData.lng } : null);
-	}
-
-	function handleSearchKeyDown(event) {
-		if (event.key === 'Enter') {
-			event.preventDefault();
-			runSearch();
-		}
-	}
-
-	function handleUseTypedName() {
-		commit({
-			lat: geoData?.lat ?? null,
-			lng: geoData?.lng ?? null,
-			place: trimmedQuery,
-			address: geoData?.address ?? '',
-		});
-	}
-
-	function handleClear() {
-		resetSearch();
-		onDismiss();
-		toggleRef.current?.focus();
-	}
+	const actions = useGeoChipActions({
+		geoData,
+		onLocationSelect,
+		onDismiss,
+		isOpen,
+		onToggle,
+		toggleRef,
+		query,
+		setQuery,
+		detect,
+		detecting,
+		searchState,
+	});
 
 	return (
 		<div
 			className={`qp-chip qp-chip--geo${isOpen ? ' qp-chip--open' : ''}`}
 			role="presentation"
-			onKeyDown={handleKeyDown}
+			onKeyDown={actions.handleKeyDown}
 		>
 			<GeoChipHeader
 				geoData={geoData}
@@ -512,24 +595,24 @@ export default function GeoChip({
 				isOpen={isOpen}
 				busy={busy}
 				onToggle={onToggle}
-				onClear={handleClear}
+				onClear={actions.handleClear}
 			/>
 
 			{isOpen && (
 				<GeoChipPanel
 					panelId={panelId}
 					detecting={detecting}
-					onDetect={handleDetect}
-					error={error}
+					onDetect={actions.handleDetect}
+					error={actions.error}
 					searchRef={searchRef}
 					query={query}
 					trimmedQuery={trimmedQuery}
-					onSearchChange={handleSearchChange}
-					onSearchKeyDown={handleSearchKeyDown}
-					onSearch={runSearch}
+					onSearchChange={actions.handleSearchChange}
+					onSearchKeyDown={actions.handleSearchKeyDown}
+					onSearch={actions.runSearch}
 					search={searchState}
-					onPick={commit}
-					onUseTypedName={handleUseTypedName}
+					onPick={actions.commit}
+					onUseTypedName={actions.handleUseTypedName}
 				/>
 			)}
 		</div>

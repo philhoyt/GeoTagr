@@ -55,6 +55,48 @@ function normalise(text) {
 }
 
 /**
+ * Whether a hemisphere letter fits the axis and is not paired with a sign.
+ *
+ * @param {string|undefined} sign Leading + or -.
+ * @param {string}           hemi Upper-cased N, S, E, W, or ''.
+ * @param {'lat'|'lng'}      axis Which coordinate this is.
+ * @return {boolean} True when usable.
+ */
+function hemisphereFits(sign, hemi, axis) {
+	if (!hemi) {
+		return true;
+	}
+	return !sign && (axis === 'lat' ? 'NS' : 'EW').includes(hemi);
+}
+
+/**
+ * Whether minutes and seconds are in range: below 60, and seconds only
+ * after whole minutes.
+ *
+ * @param {number}           m   Minutes (0 when absent).
+ * @param {number}           s   Seconds (0 when absent).
+ * @param {string|undefined} sec Raw seconds, to tell absent from 0.
+ * @return {boolean} True when valid.
+ */
+function minutesSecondsValid(m, s, sec) {
+	return m < 60 && s < 60 && (sec === undefined || Number.isInteger(m));
+}
+
+/**
+ * Whether degrees, minutes and seconds stay within the axis limit.
+ *
+ * @param {number}      d    Degrees.
+ * @param {number}      m    Minutes.
+ * @param {number}      s    Seconds.
+ * @param {'lat'|'lng'} axis Which coordinate this is.
+ * @return {boolean} True when within range.
+ */
+function withinLimit(d, m, s, axis) {
+	const limit = axis === 'lat' ? MAX_LAT : MAX_LNG;
+	return d < limit || (d === limit && m === 0 && s === 0);
+}
+
+/**
  * Convert one DMS match to signed decimal degrees, or null if malformed.
  *
  * @param {Object}           parts      One coordinate's pieces.
@@ -68,21 +110,14 @@ function normalise(text) {
  */
 function dmsToDecimal({ sign, hemi: rawHemi, deg, min, sec }, axis) {
 	const hemi = (rawHemi || '').toUpperCase();
-	if (sign && hemi) {
-		return null;
-	}
-	if (hemi && !(axis === 'lat' ? 'NS' : 'EW').includes(hemi)) {
-		return null;
-	}
+	const d = parseFloat(deg);
 	const m = min === undefined ? 0 : parseFloat(min);
 	const s = sec === undefined ? 0 : parseFloat(sec);
-	// Seconds only follow whole minutes; neither may reach 60.
-	if (m >= 60 || s >= 60 || (sec !== undefined && !Number.isInteger(m))) {
-		return null;
-	}
-	const d = parseFloat(deg);
-	const limit = axis === 'lat' ? MAX_LAT : MAX_LNG;
-	if (d > limit || (d === limit && (m > 0 || s > 0))) {
+	if (
+		!hemisphereFits(sign, hemi, axis) ||
+		!minutesSecondsValid(m, s, sec) ||
+		!withinLimit(d, m, s, axis)
+	) {
 		return null;
 	}
 	const value = d + m / 60 + s / 3600;

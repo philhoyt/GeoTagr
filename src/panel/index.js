@@ -112,6 +112,42 @@ function LocationSummary({ lat, lng, hasCoords, place, address }) {
 	);
 }
 
+/**
+ * Set/Change and Remove buttons for the post's location.
+ *
+ * @param {Object}     props
+ * @param {boolean}    props.hasAnything   Whether any location field is set.
+ * @param {Object}     props.openButtonRef Ref for the Set/Change button, focused after a removal.
+ * @param {() => void} props.onOpen        Opens the location picker.
+ * @param {() => void} props.onRemove      Clears the location.
+ */
+function LocationActions({ hasAnything, openButtonRef, onOpen, onRemove }) {
+	return (
+		<div className="geo-tagr-actions">
+			<Button
+				__next40pxDefaultSize
+				ref={openButtonRef}
+				variant="secondary"
+				onClick={onOpen}
+			>
+				{hasAnything
+					? __('Change location', 'geotagr')
+					: __('Set location', 'geotagr')}
+			</Button>
+			{hasAnything && (
+				<Button
+					__next40pxDefaultSize
+					variant="tertiary"
+					isDestructive
+					onClick={onRemove}
+				>
+					{__('Remove location', 'geotagr')}
+				</Button>
+			)}
+		</div>
+	);
+}
+
 function GeoTagrPanel() {
 	const { numLat, numLng, hasCoords, place, address, updateMeta } =
 		useGeoMeta();
@@ -169,28 +205,12 @@ function GeoTagrPanel() {
 				/>
 			)}
 
-			<div className="geo-tagr-actions">
-				<Button
-					__next40pxDefaultSize
-					ref={openButtonRef}
-					variant="secondary"
-					onClick={() => setIsOpen(true)}
-				>
-					{hasAnything
-						? __('Change location', 'geotagr')
-						: __('Set location', 'geotagr')}
-				</Button>
-				{hasAnything && (
-					<Button
-						__next40pxDefaultSize
-						variant="tertiary"
-						isDestructive
-						onClick={removeLocation}
-					>
-						{__('Remove location', 'geotagr')}
-					</Button>
-				)}
-			</div>
+			<LocationActions
+				hasAnything={hasAnything}
+				openButtonRef={openButtonRef}
+				onOpen={() => setIsOpen(true)}
+				onRemove={removeLocation}
+			/>
 
 			{isOpen && (
 				<LocationPickerModal
