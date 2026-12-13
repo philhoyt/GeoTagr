@@ -4,7 +4,7 @@ Tags: geolocation, geocoding, map, metadata, location
 Requires at least: 6.7
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 0.12.1
+Stable tag: 0.13.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -75,6 +75,15 @@ Location access is now decided per post. Users who can edit posts but not a part
 Anonymous REST API reads of latitude, longitude, and address now return 0, 0 and an empty address by default. A value of 0, 0 means redacted or absent, not a real coordinate; do not plot it. Logged-in users who can edit posts, including application-password clients, still receive stored values; the gate is role-level, so any contributor-and-above account reads coordinates on every post. Headless front ends, feeds, or map widgets that read coordinates anonymously need Settings > GeoTagr > Public API visibility set to "Rounded" or "Exact" (Exact restores the previous output). The place name stays public in every mode and can be a precise business or building name. Purge page and object caches after upgrading.
 
 == Changelog ==
+
+= 0.13.0 =
+* Added a location picker to the block editor. The GeoTagr panel now shows the saved location with Set location, Change location and Remove location buttons. The picker has address search with up to five results, a map you can click or drag the pin on, Use my location, and editable coordinates, place name and address. Nothing changes on the post until you choose "Use this location".
+* Added pasting a Google Maps share link, a full Google Maps URL, or coordinates (decimal or degrees, minutes and seconds) into the picker's search box to drop the pin there directly.
+* Added the REST route `GET /wp-json/geotagr/v1/resolve-link`, which reads where a Google Maps short link points so the picker can use it. It only opens Google Maps short links and only returns google.com Maps addresses.
+* Added Google Maps browser key and Map ID settings. When Google is the provider and a browser key is saved, the editor map is a Google map.
+* Changed the suggested privacy policy text to say what each provider receives, including the map shown in the editor.
+* Removed the Mapbox provider, because Mapbox's terms do not allow storing its results. Sites set to Mapbox are switched to OpenStreetMap Nominatim, the saved token is deleted, and administrators see a one-time notice.
+* Fixed the editor panel's stylesheet never being loaded.
 
 = 0.12.1 =
 * Fixed the QuickPostr Location chip leaving out the OpenStreetMap credit under its search results.
