@@ -93,6 +93,7 @@ class BlockEditor {
 					'geocodingProvider' => $provider,
 					'geocodingHasKey'   => Settings::has_api_key(),
 					'proxyUrl'          => GeocodeProxy::url(),
+					'linkResolverUrl'   => MapLinkResolver::url(),
 					'nonce'             => wp_create_nonce( 'wp_rest' ),
 				) + self::google_map_data()
 			) . ';',
