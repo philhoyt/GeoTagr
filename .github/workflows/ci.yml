@@ -97,8 +97,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Xdebug in coverage mode, for the PHPUnit coverage floor below.
       - name: Start wp-env
-        run: npm run env:start
+        run: npm run env:start -- --xdebug=coverage
 
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
@@ -116,5 +117,5 @@ jobs:
           path: artifacts/
           retention-days: 7
 
-      - name: PHPUnit
-        run: npm run test:php
+      - name: PHPUnit (fails under 80% line coverage of includes/)
+        run: npm run test:php:coverage
