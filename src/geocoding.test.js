@@ -4,6 +4,7 @@
 
 import {
 	config,
+	createGeocoder,
 	geocodeForward,
 	geocodeReverse,
 	geocodeSearch,
@@ -288,5 +289,78 @@ describe('geocodeSearch()', () => {
 		const calls = respondWith(200, []);
 		await geocodeSearch('a');
 		expect(calls[0]).toContain('nominatim.openstreetmap.org/search');
+	});
+});
+
+describe('createGeocoder()', () => {
+	const PROXY = 'https://example.test/wp-json/geotagr/v1/geocode';
+
+	function respond(status, body) {
+		const calls = [];
+		global.fetch = jest.fn((url, options) => {
+			calls.push({ url: String(url), options });
+			return Promise.resolve({
+				ok: status >= 200 && status < 300,
+				status,
+				statusText: 'Error',
+				json: () => Promise.resolve(body),
+			});
+		});
+		return calls;
+	}
+
+	afterEach(() => {
+		delete global.fetch;
+	});
+
+	it('uses Nominatim unless Google has a proxy URL', () => {
+		expect(createGeocoder().usesNominatim).toBe(true);
+		expect(createGeocoder({ provider: 'google' }).usesNominatim).toBe(true);
+		expect(
+			createGeocoder({ provider: 'google', proxyUrl: PROXY })
+				.usesNominatim
+		).toBe(false);
+	});
+
+	it('takes its settings as given, not from window.geoTagrData', async () => {
+		const calls = respond(200, []);
+		await createGeocoder({
+			provider: 'google',
+			proxyUrl: PROXY,
+			nonce: 'n1',
+		}).search('cafe', { lat: 41, lng: -81 });
+
+		expect(calls[0].url).toBe(
+			`${PROXY}?type=forward&query=cafe&lat=41&lng=-81`
+		);
+		expect(calls[0].options).toEqual({ headers: { 'X-WP-Nonce': 'n1' } });
+	});
+
+	it('keeps the asked-for point on a Google reverse lookup', async () => {
+		respond(200, {
+			lat: 41.50001,
+			lng: -81.7,
+			name: 'Cafe',
+			address: '1 Main St',
+		});
+		const geocoder = createGeocoder({
+			provider: 'google',
+			proxyUrl: PROXY,
+		});
+
+		expect(await geocoder.reverse(41.5, -81.7)).toEqual({
+			lat: 41.5,
+			lng: -81.7,
+			name: 'Cafe',
+			address: '1 Main St',
+		});
+	});
+
+	it('rejects a Nominatim error status instead of reading it as a place', async () => {
+		respond(403, { error: 'Access blocked' });
+		const geocoder = createGeocoder();
+
+		await expect(geocoder.reverse(1, 2)).rejects.toThrow();
+		await expect(geocoder.forward('cafe')).rejects.toThrow();
 	});
 });

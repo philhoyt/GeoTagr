@@ -84,7 +84,7 @@ describe('useGeocodeSearch().search()', () => {
 		});
 
 		expect(global.fetch.mock.calls[0][0]).toBe(
-			'https://nominatim.openstreetmap.org/search?q=cafe&format=json&limit=5'
+			'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=cafe'
 		);
 		expect(result.results).toEqual([
 			{
@@ -103,7 +103,7 @@ describe('useGeocodeSearch().search()', () => {
 	it('routes google through the proxy with the bias and nonce', async () => {
 		mockFetch(
 			[{ lat: 41.5, lng: -81.7, name: 'Cafe', address: '1 Main St' }],
-			{ lat: 3, lng: 4, name: '', address: '' }
+			{ results: [], google_status: 'ZERO_RESULTS' }
 		);
 		const { result, unmount } = renderHook({
 			provider: 'google',
@@ -120,14 +120,13 @@ describe('useGeocodeSearch().search()', () => {
 			{ lat: 41.5, lng: -81.7, place: 'Cafe', address: '1 Main St' },
 		]);
 
-		// A single object answer is wrapped; no bias leaves lat/lng off.
+		// Google's no-match answer is no results; no bias leaves lat/lng off.
 		await runSearch(result, 'x');
 		expect(global.fetch.mock.calls[1][0]).toBe(
 			`${PROXY}?type=forward&query=x`
 		);
-		expect(result.results).toEqual([
-			{ lat: 3, lng: 4, place: '', address: '' },
-		]);
+		expect(result.results).toEqual([]);
+		expect(result.failed).toBe(false);
 		unmount();
 	});
 
