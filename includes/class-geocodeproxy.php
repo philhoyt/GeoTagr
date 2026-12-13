@@ -21,8 +21,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class GeocodeProxy {
 
-	private const ROUTE     = '/geocode';
-	private const NAMESPACE = 'geotagr/v1';
+	private const ROUTE = '/geocode';
 
 	private const GOOGLE_PLACES_SEARCH = 'https://places.googleapis.com/v1/places:searchText';
 	private const GOOGLE_PLACES_NEARBY = 'https://places.googleapis.com/v1/places:searchNearby';
@@ -92,7 +91,7 @@ class GeocodeProxy {
 	 * @return string
 	 */
 	public static function url(): string {
-		return rest_url( self::NAMESPACE . self::ROUTE );
+		return Rest::url( self::ROUTE );
 	}
 
 	/**
@@ -100,7 +99,7 @@ class GeocodeProxy {
 	 */
 	public function register(): void {
 		register_rest_route(
-			self::NAMESPACE,
+			Rest::NAMESPACE,
 			self::ROUTE,
 			array(
 				'methods'             => \WP_REST_Server::READABLE,
@@ -143,6 +142,11 @@ class GeocodeProxy {
 				__( 'This provider does not require a server-side proxy.', 'geotagr' ),
 				array( 'status' => 400 )
 			);
+		}
+
+		$limited = Rest::consume_rate_limit();
+		if ( null !== $limited ) {
+			return $limited;
 		}
 
 		$api_key = (string) Settings::get( 'geocoding_api_key' );

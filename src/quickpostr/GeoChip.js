@@ -2,53 +2,29 @@ import { useState, useRef, useEffect, useId } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
 import useGeoLocation from './useGeoLocation';
-import useNominatimSearch from './useNominatimSearch';
+import useGeocodeSearch from './useGeocodeSearch';
+import { geolocationErrorMessage } from '../geolocation-errors';
 
 /**
- * GeolocationPositionError codes, as the Geolocation API defines them. Read
- * here rather than from the global, which not every environment exposes.
- */
-const GEOLOCATION_ERROR = {
-	PERMISSION_DENIED: 1,
-	POSITION_UNAVAILABLE: 2,
-	TIMEOUT: 3,
-};
-
-/**
- * The message shown when detect() fails.
+ * The message shown when detect() fails: what went wrong, then where to go.
  *
  * @param {?{code?: number, message?: string}} err GeolocationPositionError, or Error('geolocation-unavailable').
  * @return {string} Translated message pointing the user at search.
  */
 function detectErrorMessage(err) {
-	switch (err?.code) {
-		case GEOLOCATION_ERROR.PERMISSION_DENIED:
-			return __(
-				'Location permission denied. Search for a place instead.',
-				'geotagr'
-			);
-		case GEOLOCATION_ERROR.POSITION_UNAVAILABLE:
-			return __(
-				'Location unavailable. Search for a place instead.',
-				'geotagr'
-			);
-		case GEOLOCATION_ERROR.TIMEOUT:
-			return __(
-				'Location request timed out. Search for a place instead.',
-				'geotagr'
-			);
-	}
-	if (err?.message === 'geolocation-unavailable') {
-		return __(
-			'Geolocation is not supported by your browser. Search for a place instead.',
-			'geotagr'
-		);
-	}
-	return __(
-		'Could not detect your location. Search for a place instead.',
-		'geotagr'
+	return sprintf(
+		/* translators: %s: why the location could not be detected, one sentence. */
+		__('%s Search for a place instead.', 'geotagr'),
+		geolocationErrorMessage(err)
 	);
 }
+
+/**
+ * The message for a search that errored, as opposed to one with no matches.
+ *
+ * @return {string} Translated message.
+ */
+const SEARCH_FAILED = () => __('Search failed. Please try again.', 'geotagr');
 
 /**
  * A search result's button text: the place and the first two address
@@ -247,6 +223,24 @@ function GeoChipHeader({
 }
 
 /**
+ * What a finished search with nothing to list found: no matches, or an error.
+ *
+ * @param {Object} props
+ * @param {Object} props.search useGeocodeSearch() state.
+ */
+function SearchOutcome({ search }) {
+	const { results, loading, hasSearched, failed } = search;
+	if (loading || !hasSearched || results.length > 0) {
+		return null;
+	}
+	return (
+		<p className="qp-geo-search__no-results">
+			{failed ? SEARCH_FAILED() : __('No results found.', 'geotagr')}
+		</p>
+	);
+}
+
+/**
  * The open panel: detect, the error line, the search field and its results,
  * and the "use typed name" button.
  *
@@ -261,7 +255,7 @@ function GeoChipHeader({
  * @param {(event: Event) => void}         props.onSearchChange  Field change handler.
  * @param {(event: KeyboardEvent) => void} props.onSearchKeyDown Field keydown handler.
  * @param {() => void}                     props.onSearch        Runs the search.
- * @param {Object}                         props.search          useNominatimSearch() state: results, loading, hasSearched, usesNominatim.
+ * @param {Object}                         props.search          useGeocodeSearch() state: results, loading, hasSearched, usesNominatim.
  * @param {(result: Object) => void}       props.onPick          Attaches a result.
  * @param {() => void}                     props.onUseTypedName  Attaches the typed name.
  */
@@ -280,7 +274,7 @@ function GeoChipPanel({
 	onPick,
 	onUseTypedName,
 }) {
-	const { results, loading, hasSearched, usesNominatim } = search;
+	const { results, loading, usesNominatim } = search;
 	const hasResults = results.length > 0;
 	return (
 		<div className="qp-chip__panel" id={panelId}>
@@ -317,11 +311,7 @@ function GeoChipPanel({
 				</p>
 			)}
 
-			{!loading && hasSearched && trimmedQuery && !hasResults && (
-				<p className="qp-geo-search__no-results">
-					{__('No results found.', 'geotagr')}
-				</p>
-			)}
+			{trimmedQuery && <SearchOutcome search={search} />}
 
 			<GeoSearchResults
 				results={results}
@@ -359,8 +349,9 @@ function GeoChipPanel({
  * @param {boolean} loading     Whether a search is running.
  * @param {boolean} hasSearched Whether a search has completed.
  * @param {number}  count       Number of results.
+ * @param {boolean} failed      Whether the search errored.
  */
-function useSearchAnnouncement(loading, hasSearched, count) {
+function useSearchAnnouncement(loading, hasSearched, count, failed) {
 	const wasLoading = useRef(false);
 
 	useEffect(() => {
@@ -372,6 +363,10 @@ function useSearchAnnouncement(loading, hasSearched, count) {
 			return;
 		}
 		wasLoading.current = false;
+		if (failed) {
+			speak(SEARCH_FAILED(), 'assertive');
+			return;
+		}
 		speak(
 			count > 0
 				? sprintf(
@@ -386,7 +381,186 @@ function useSearchAnnouncement(loading, hasSearched, count) {
 					)
 				: __('No results found.', 'geotagr')
 		);
-	}, [loading, hasSearched, count]);
+	}, [loading, hasSearched, count, failed]);
+}
+
+/**
+ * Handlers for the search field: typing, Enter and the Search button.
+ *
+ * Typing only updates the field. Geocoding runs on Enter or the Search
+ * button: Nominatim's usage policy forbids search-as-you-type, and an
+ * explicit search also stops every keystroke leaking to a third party.
+ * A search is biased towards the attached location, when there is one.
+ *
+ * @param {Object}                  args
+ * @param {string}                  args.query       Search field text.
+ * @param {(query: string) => void} args.setQuery    Search field setter.
+ * @param {Object}                  args.geoData     The attached location.
+ * @param {Object}                  args.searchState useGeocodeSearch() state.
+ * @return {{handleSearchChange: (event: Event) => void, runSearch: () => void, handleSearchKeyDown: (event: KeyboardEvent) => void}} Handlers.
+ */
+function searchFieldHandlers({ query, setQuery, geoData, searchState }) {
+	const { loading, search, clearResults } = searchState;
+
+	function handleSearchChange(event) {
+		const value = event.target.value;
+		setQuery(value);
+		if (!value.trim()) {
+			clearResults();
+		}
+	}
+
+	function runSearch() {
+		if (loading || !query.trim()) {
+			return;
+		}
+		const hasBias = geoData?.lat !== null && geoData?.lat !== undefined;
+		search(query, hasBias ? { lat: geoData.lat, lng: geoData.lng } : null);
+	}
+
+	function handleSearchKeyDown(event) {
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			runSearch();
+		}
+	}
+
+	return { handleSearchChange, runSearch, handleSearchKeyDown };
+}
+
+/**
+ * Detect the device location and attach it.
+ *
+ * When only the name lookup failed, the position is attached anyway and
+ * the panel stays open, so a name can be typed and added with "Use as
+ * place name".
+ *
+ * @param {Object}                     args
+ * @param {() => Promise<Object>}      args.detect           useGeoLocation().detect.
+ * @param {(location: Object) => void} args.commit           Attaches and closes the panel.
+ * @param {(location: Object) => void} args.onLocationSelect Attaches only.
+ * @param {(message: string) => void}  args.setError         Shows an error line.
+ */
+async function attachDetected({ detect, commit, onLocationSelect, setError }) {
+	let location;
+	try {
+		location = await detect();
+	} catch (err) {
+		setError(detectErrorMessage(err));
+		return;
+	}
+	const { lookupFailed, ...picked } = location;
+	if (!lookupFailed) {
+		commit(picked);
+		return;
+	}
+	onLocationSelect(picked);
+	setError(
+		__(
+			'Location attached, but its place name could not be looked up. Type a name below to add one.',
+			'geotagr'
+		)
+	);
+}
+
+/**
+ * The chip's event handlers and its error line.
+ *
+ * Detecting, picking a result and using a typed name all commit the same
+ * way: the search resets, the panel closes if it was open, and focus goes
+ * back to the chip button.
+ *
+ * @param {Object}                     args
+ * @param {Object}                     args.geoData          { lat, lng, place, address, active }
+ * @param {(location: Object) => void} args.onLocationSelect Attaches a location.
+ * @param {() => void}                 args.onDismiss        Clears the location.
+ * @param {boolean}                    args.isOpen           Whether the panel is open.
+ * @param {() => void}                 args.onToggle         Opens or closes the panel.
+ * @param {Object}                     args.toggleRef        Ref for the chip button.
+ * @param {string}                     args.query            Search field text.
+ * @param {(query: string) => void}    args.setQuery         Search field setter.
+ * @param {() => Promise<Object>}      args.detect           useGeoLocation().detect.
+ * @param {boolean}                    args.detecting        Whether detection is running.
+ * @param {Object}                     args.searchState      useGeocodeSearch() state.
+ * @return {Object} error, and the handlers GeoChip passes down.
+ */
+function useGeoChipActions({
+	geoData,
+	onLocationSelect,
+	onDismiss,
+	isOpen,
+	onToggle,
+	toggleRef,
+	query,
+	setQuery,
+	detect,
+	detecting,
+	searchState,
+}) {
+	const [error, setError] = useState('');
+	const { clearResults } = searchState;
+
+	function resetSearch() {
+		setQuery('');
+		setError('');
+		clearResults();
+	}
+
+	function commit(result) {
+		onLocationSelect(result);
+		resetSearch();
+		if (isOpen) {
+			onToggle?.();
+		}
+		toggleRef.current?.focus();
+	}
+
+	function handleKeyDown(event) {
+		if (event.key === 'Escape' && isOpen) {
+			event.stopPropagation();
+			onToggle?.();
+			toggleRef.current?.focus();
+		}
+	}
+
+	async function handleDetect() {
+		// aria-disabled keeps the button focusable while busy; guard here.
+		if (detecting) {
+			return;
+		}
+		setError('');
+		await attachDetected({ detect, commit, onLocationSelect, setError });
+	}
+
+	const { handleSearchChange, runSearch, handleSearchKeyDown } =
+		searchFieldHandlers({ query, setQuery, geoData, searchState });
+
+	function handleUseTypedName() {
+		commit({
+			lat: geoData?.lat ?? null,
+			lng: geoData?.lng ?? null,
+			place: query.trim(),
+			address: geoData?.address ?? '',
+		});
+	}
+
+	function handleClear() {
+		resetSearch();
+		onDismiss();
+		toggleRef.current?.focus();
+	}
+
+	return {
+		error,
+		commit,
+		handleKeyDown,
+		handleDetect,
+		handleSearchChange,
+		runSearch,
+		handleSearchKeyDown,
+		handleUseTypedName,
+		handleClear,
+	};
 }
 
 /**
@@ -430,19 +604,18 @@ export default function GeoChip({
 	geocoding,
 }) {
 	const [query, setQuery] = useState('');
-	const [error, setError] = useState('');
 	const { detect, loading: detecting } = useGeoLocation(geocoding);
-	const searchState = useNominatimSearch(geocoding);
-	const { loading, search, clearResults } = searchState;
+	const searchState = useGeocodeSearch(geocoding);
 	const toggleRef = useRef(null);
 	const searchRef = useRef(null);
 	const panelId = useId();
 	const trimmedQuery = query.trim();
 
 	useSearchAnnouncement(
-		loading,
+		searchState.loading,
 		searchState.hasSearched,
-		searchState.results.length
+		searchState.results.length,
+		searchState.failed
 	);
 
 	// Move focus into the panel as it opens. Keyed on `isOpen` alone so typing
@@ -453,88 +626,25 @@ export default function GeoChip({
 		}
 	}, [isOpen]);
 
-	function resetSearch() {
-		setQuery('');
-		setError('');
-		clearResults();
-	}
-
-	function commit(result) {
-		onLocationSelect(result);
-		resetSearch();
-		if (isOpen) {
-			onToggle?.();
-		}
-		toggleRef.current?.focus();
-	}
-
-	function handleKeyDown(event) {
-		if (event.key === 'Escape' && isOpen) {
-			event.stopPropagation();
-			onToggle?.();
-			toggleRef.current?.focus();
-		}
-	}
-
-	async function handleDetect() {
-		// aria-disabled keeps the button focusable while busy; guard here.
-		if (detecting) {
-			return;
-		}
-		setError('');
-		try {
-			commit(await detect());
-		} catch (err) {
-			setError(detectErrorMessage(err));
-		}
-	}
-
-	// Typing only updates the field. Geocoding runs on Enter or the Search
-	// button: Nominatim's usage policy forbids search-as-you-type, and an
-	// explicit search also stops every keystroke leaking to a third party.
-	function handleSearchChange(event) {
-		const value = event.target.value;
-		setQuery(value);
-		if (!value.trim()) {
-			clearResults();
-		}
-	}
-
-	function runSearch() {
-		if (loading || !trimmedQuery) {
-			return;
-		}
-		const hasBias = geoData?.lat !== null && geoData?.lat !== undefined;
-		search(query, hasBias ? { lat: geoData.lat, lng: geoData.lng } : null);
-	}
-
-	function handleSearchKeyDown(event) {
-		if (event.key === 'Enter') {
-			event.preventDefault();
-			runSearch();
-		}
-	}
-
-	function handleUseTypedName() {
-		commit({
-			lat: geoData?.lat ?? null,
-			lng: geoData?.lng ?? null,
-			place: trimmedQuery,
-			address: geoData?.address ?? '',
-		});
-	}
-
-	function handleClear() {
-		resetSearch();
-		onDismiss();
-		toggleRef.current?.focus();
-	}
+	const actions = useGeoChipActions({
+		geoData,
+		onLocationSelect,
+		onDismiss,
+		isOpen,
+		onToggle,
+		toggleRef,
+		query,
+		setQuery,
+		detect,
+		detecting,
+		searchState,
+	});
 
 	return (
 		<div
 			className={`qp-chip qp-chip--geo${isOpen ? ' qp-chip--open' : ''}`}
 			role="presentation"
-			onKeyDown={handleKeyDown}
+			onKeyDown={actions.handleKeyDown}
 		>
 			<GeoChipHeader
 				geoData={geoData}
@@ -543,24 +653,24 @@ export default function GeoChip({
 				isOpen={isOpen}
 				busy={busy}
 				onToggle={onToggle}
-				onClear={handleClear}
+				onClear={actions.handleClear}
 			/>
 
 			{isOpen && (
 				<GeoChipPanel
 					panelId={panelId}
 					detecting={detecting}
-					onDetect={handleDetect}
-					error={error}
+					onDetect={actions.handleDetect}
+					error={actions.error}
 					searchRef={searchRef}
 					query={query}
 					trimmedQuery={trimmedQuery}
-					onSearchChange={handleSearchChange}
-					onSearchKeyDown={handleSearchKeyDown}
-					onSearch={runSearch}
+					onSearchChange={actions.handleSearchChange}
+					onSearchKeyDown={actions.handleSearchKeyDown}
+					onSearch={actions.runSearch}
 					search={searchState}
-					onPick={commit}
-					onUseTypedName={handleUseTypedName}
+					onPick={actions.commit}
+					onUseTypedName={actions.handleUseTypedName}
 				/>
 			)}
 		</div>

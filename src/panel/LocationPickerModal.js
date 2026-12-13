@@ -171,6 +171,33 @@ function DetailFields({ draft }) {
 }
 
 /**
+ * Cancel and apply buttons.
+ *
+ * @param {Object}     props
+ * @param {boolean}    props.isReady Whether the draft is a valid location with no lookup running.
+ * @param {() => void} props.onClose Closes without changes.
+ * @param {() => void} props.onApply Applies the draft.
+ */
+function PickerFooter({ isReady, onClose, onApply }) {
+	return (
+		<div className="geo-tagr-picker__footer">
+			<Button __next40pxDefaultSize variant="tertiary" onClick={onClose}>
+				{__('Cancel', 'geotagr')}
+			</Button>
+			<Button
+				__next40pxDefaultSize
+				variant="primary"
+				onClick={onApply}
+				disabled={!isReady}
+				accessibleWhenDisabled
+			>
+				{__('Use this location', 'geotagr')}
+			</Button>
+		</div>
+	);
+}
+
+/**
  * The location picker. Edits a draft; the post changes only on apply.
  *
  * @param {Object}                                                                         props
@@ -246,24 +273,11 @@ export default function LocationPickerModal({ initial, onApply, onClose }) {
 					/>
 				</div>
 			</div>
-			<div className="geo-tagr-picker__footer">
-				<Button
-					__next40pxDefaultSize
-					variant="tertiary"
-					onClick={onClose}
-				>
-					{__('Cancel', 'geotagr')}
-				</Button>
-				<Button
-					__next40pxDefaultSize
-					variant="primary"
-					onClick={apply}
-					disabled={!draft.isReady}
-					accessibleWhenDisabled
-				>
-					{__('Use this location', 'geotagr')}
-				</Button>
-			</div>
+			<PickerFooter
+				isReady={draft.isReady}
+				onClose={onClose}
+				onApply={apply}
+			/>
 		</Modal>
 	);
 }

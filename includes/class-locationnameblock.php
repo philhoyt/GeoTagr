@@ -19,23 +19,38 @@ if ( ! defined( 'ABSPATH' ) ) {
 class LocationNameBlock {
 
 	/**
-	 * Register the block type using block.json metadata.
+	 * Block name, as in block.json.
+	 */
+	private const NAME = 'geotagr/location-name';
+
+	/**
+	 * Built block directory, holding block.json and the editor script.
+	 */
+	private const BUILD_DIR = 'build/blocks/location-name';
+
+	/**
+	 * Register the block type from its built block.json.
 	 *
-	 * The editor script is registered manually from the compiled build output
-	 * because the webpack entry produces build/location-name.js (flat), while
-	 * block.json's "file:./index.js" would resolve to the raw JSX source.
+	 * The "editorScript" field registers build/blocks/location-name/index.js
+	 * with its generated dependencies. Core looks for that script's
+	 * translations in the global languages folder only, so the plugin's own
+	 * bundled folder is added here.
 	 */
 	public function register(): void {
-		if ( null === Assets::register_script( 'geotagr-location-name-editor', 'location-name' ) ) {
+		$dir = GEOTAGR_PLUGIN_DIR . self::BUILD_DIR;
+		if ( ! file_exists( $dir . '/index.asset.php' ) ) {
 			return;
 		}
 
 		register_block_type_from_metadata(
-			GEOTAGR_PLUGIN_DIR . 'build/blocks/location-name',
-			array(
-				'editor_script_handles' => array( 'geotagr-location-name-editor' ),
-				'render_callback'       => array( $this, 'render' ),
-			)
+			$dir,
+			array( 'render_callback' => array( $this, 'render' ) )
+		);
+
+		wp_set_script_translations(
+			generate_block_asset_handle( self::NAME, 'editorScript' ),
+			'geotagr',
+			GEOTAGR_PLUGIN_DIR . 'languages'
 		);
 	}
 

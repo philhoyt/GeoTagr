@@ -4,6 +4,8 @@ import { __ } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
 import { geocodeForward, geocodeReverse } from '../geocoding';
 import { announceResult } from '../announce';
+import { geolocationErrorMessage } from '../geolocation-errors';
+import { roundCoord } from '../coords';
 
 /**
  * The metabox's buttons, error line and fields, plus whether a lookup is running.
@@ -35,7 +37,7 @@ function setValue(input, value) {
  * Show an error, or clear it with ''.
  *
  * The span has role="alert" and stays in the DOM, so changing its text is
- * announced; speak() covers browsers that miss the live region.
+ * announced once; a speak() as well would read it twice.
  *
  * @param {MetaboxUi} ui  Metabox elements.
  * @param {string}    msg Message, or '' to clear.
@@ -43,9 +45,6 @@ function setValue(input, value) {
 function setError(ui, msg) {
 	if (ui.errorEl) {
 		ui.errorEl.textContent = msg;
-	}
-	if (msg) {
-		speak(msg, 'assertive');
 	}
 }
 
@@ -117,7 +116,8 @@ function handleUseLocation(ui) {
 
 	navigator.geolocation.getCurrentPosition(
 		(position) => {
-			const { latitude, longitude } = position.coords;
+			const latitude = roundCoord(position.coords.latitude);
+			const longitude = roundCoord(position.coords.longitude);
 			setValue(ui.latInput, latitude);
 			setValue(ui.lngInput, longitude);
 
@@ -126,18 +126,29 @@ function handleUseLocation(ui) {
 					if (result) {
 						fillNames(ui, result);
 						announceResult(result);
+					} else {
+						speak(
+							__(
+								'Coordinates set. No place name found.',
+								'geotagr'
+							)
+						);
 					}
 				})
-				.catch(() => {})
+				.catch(() =>
+					setError(
+						ui,
+						__(
+							'Could not look up this point. Enter the place name and address by hand.',
+							'geotagr'
+						)
+					)
+				)
 				.finally(() => resetButton(ui, btn, idleLabel));
 		},
 		(err) => {
 			resetButton(ui, btn, idleLabel);
-			setError(
-				ui,
-				err.message ||
-					__('Could not retrieve your location.', 'geotagr')
-			);
+			setError(ui, geolocationErrorMessage(err));
 		}
 	);
 }

@@ -7,7 +7,8 @@
  */
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
-import useNominatimSearch from './useNominatimSearch';
+import useGeocodeSearch from './useGeocodeSearch';
+import { resetNominatimPacing } from '../nominatim';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -16,7 +17,7 @@ const PROXY = 'https://example.test/wp-json/geotagr/v1/geocode';
 function renderHook(geocoding) {
 	const result = {};
 	function Harness() {
-		Object.assign(result, useNominatimSearch(geocoding));
+		Object.assign(result, useGeocodeSearch(geocoding));
 		return null;
 	}
 	const root = createRoot(document.createElement('div'));
@@ -48,6 +49,7 @@ async function runSearch(result, query, bias = null) {
 }
 
 beforeEach(() => {
+	resetNominatimPacing();
 	jest.useFakeTimers();
 });
 
@@ -56,7 +58,7 @@ afterEach(() => {
 	delete global.fetch;
 });
 
-describe('useNominatimSearch().search()', () => {
+describe('useGeocodeSearch().search()', () => {
 	it('maps Nominatim results and asks for five', async () => {
 		mockFetch([
 			{
@@ -154,6 +156,38 @@ describe('useNominatimSearch().search()', () => {
 		expect(result.hasSearched).toBe(true);
 		unmount();
 	});
+
+	it.each([
+		['Nominatim', { provider: 'nominatim' }],
+		[
+			'the Google proxy',
+			{ provider: 'google', proxyUrl: PROXY, nonce: 'n1' },
+		],
+	])(
+		'marks a 502 from %s as failed, not as no results',
+		async (_, config) => {
+			global.fetch = jest.fn(() =>
+				Promise.resolve({
+					ok: false,
+					status: 502,
+					statusText: 'Bad Gateway',
+					json: () => Promise.resolve({ code: 'geotagr_upstream' }),
+				})
+			);
+			const { result, unmount } = renderHook(config);
+
+			await runSearch(result, 'cafe');
+
+			expect(result.results).toEqual([]);
+			expect(result.failed).toBe(true);
+			expect(result.hasSearched).toBe(true);
+
+			mockFetch([]);
+			await runSearch(result, 'cafe');
+			expect(result.failed).toBe(false);
+			unmount();
+		}
+	);
 
 	it('waits out the minimum interval between requests', async () => {
 		mockFetch([], []);

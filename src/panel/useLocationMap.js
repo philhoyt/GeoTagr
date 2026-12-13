@@ -3,6 +3,73 @@ import { pickMapFactory } from './maps';
 import { LOCATED_ZOOM, WORLD_ZOOM } from './maps/constants';
 
 /**
+ * Create the map for a container once any earlier creation on the same
+ * hook has settled, and keep it only while its generation is current.
+ *
+ * Starting only after the previous map has started and, if superseded,
+ * been destroyed matters under React's StrictMode, which attaches the same
+ * element twice in a row: otherwise the second map would be created on top
+ * of the first one's still-pending setup.
+ *
+ * @param {HTMLElement}                                             node             Map container.
+ * @param {Object}                                                  args
+ * @param {(node: HTMLElement, options: Object) => Promise<Object>} args.factory     Map factory from pickMapFactory().
+ * @param {boolean}                                                 args.interactive Whether clicks and drags pick a point.
+ * @param {number}                                                  args.generation  Generation this creation belongs to.
+ * @param {Object}                                                  args.refs        The hook's refs: generationRef, queueRef, latestRef, handleRef, observerRef.
+ * @param {(status: string) => void}                                args.setStatus   Status setter.
+ */
+function startMap(node, { factory, interactive, generation, refs, setStatus }) {
+	const { generationRef, queueRef, latestRef, handleRef, observerRef } = refs;
+	const isCurrent = () => generation === generationRef.current;
+
+	const creation = queueRef.current.then(() => {
+		if (!isCurrent()) {
+			return null;
+		}
+		const current = latestRef.current;
+		return factory(node, {
+			center: current.hasPoint ? [current.lat, current.lng] : [0, 0],
+			zoom: current.hasPoint ? LOCATED_ZOOM : WORLD_ZOOM,
+			point: current.hasPoint ? [current.lat, current.lng] : null,
+			interactive,
+			onPick: (pickedLat, pickedLng) =>
+				latestRef.current.onPick?.(pickedLat, pickedLng),
+		});
+	});
+	queueRef.current = creation.then(
+		(handle) => {
+			if (handle && !isCurrent()) {
+				handle.destroy();
+			}
+		},
+		() => {}
+	);
+
+	creation.then(
+		(handle) => {
+			if (!handle || !isCurrent()) {
+				return;
+			}
+			handleRef.current = handle;
+			// A modal animates in from zero size: re-measure on resize.
+			if (typeof window.ResizeObserver === 'function') {
+				observerRef.current = new window.ResizeObserver(() =>
+					handle.resize()
+				);
+				observerRef.current.observe(node);
+			}
+			setStatus('ready');
+		},
+		() => {
+			if (isCurrent()) {
+				setStatus('error');
+			}
+		}
+	);
+}
+
+/**
  * A provider-aware map that follows a point.
  *
  * The map is created when the container mounts and destroyed when it
@@ -53,59 +120,20 @@ export default function useLocationMap({
 			if (!node || !factory) {
 				return;
 			}
-			const generation = generationRef.current;
 			setStatus('loading');
-
-			// Start only after the previous map on this hook has started and,
-			// if superseded, been destroyed. React's StrictMode attaches the
-			// same element twice in a row; without this the second map would
-			// be created on top of the first one's still-pending setup.
-			const creation = queueRef.current.then(() => {
-				if (generation !== generationRef.current) {
-					return null;
-				}
-				const current = latestRef.current;
-				return factory(node, {
-					center: current.hasPoint
-						? [current.lat, current.lng]
-						: [0, 0],
-					zoom: current.hasPoint ? LOCATED_ZOOM : WORLD_ZOOM,
-					point: current.hasPoint ? [current.lat, current.lng] : null,
-					interactive,
-					onPick: (pickedLat, pickedLng) =>
-						latestRef.current.onPick?.(pickedLat, pickedLng),
-				});
+			startMap(node, {
+				factory,
+				interactive,
+				generation: generationRef.current,
+				refs: {
+					generationRef,
+					queueRef,
+					latestRef,
+					handleRef,
+					observerRef,
+				},
+				setStatus,
 			});
-			queueRef.current = creation.then(
-				(handle) => {
-					if (handle && generation !== generationRef.current) {
-						handle.destroy();
-					}
-				},
-				() => {}
-			);
-
-			creation.then(
-				(handle) => {
-					if (!handle || generation !== generationRef.current) {
-						return;
-					}
-					handleRef.current = handle;
-					// A modal animates in from zero size: re-measure on resize.
-					if (typeof window.ResizeObserver === 'function') {
-						observerRef.current = new window.ResizeObserver(() =>
-							handle.resize()
-						);
-						observerRef.current.observe(node);
-					}
-					setStatus('ready');
-				},
-				() => {
-					if (generation === generationRef.current) {
-						setStatus('error');
-					}
-				}
-			);
 		},
 		[factory, interactive, detach]
 	);

@@ -33,3 +33,6 @@ plans/
 
 # Playwright output
 /artifacts/
+
+# PHPUnit coverage reports
+/coverage/

@@ -115,8 +115,8 @@ class BlockEditor {
 			return array();
 		}
 		$data = array(
-			'googleMapsKey' => (string) Settings::get( 'google_maps_key', '' ),
-			'googleMapId'   => (string) Settings::get( 'google_map_id', '' ),
+			'googleMapsKey' => (string) Settings::get( 'google_maps_key' ),
+			'googleMapId'   => (string) Settings::get( 'google_map_id' ),
 		);
 		if ( current_user_can( 'manage_options' ) ) {
 			$data['settingsUrl'] = admin_url( 'options-general.php?page=' . Settings::OPTION_GROUP );

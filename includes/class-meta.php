@@ -54,6 +54,14 @@ class Meta {
 	public const PUBLIC_PRECISION = 3;
 
 	/**
+	 * Decimal places stored for a coordinate (≈1 m); src/coords.js rounds the same way.
+	 *
+	 * A device fix carries more digits than a location needs, so every
+	 * write path drops them before the author's exact position is stored.
+	 */
+	public const STORED_PRECISION = 5;
+
+	/**
 	 * Valid values for the rest_location_visibility setting.
 	 *
 	 * @var string[]
@@ -132,7 +140,7 @@ class Meta {
 						'single'            => true,
 						'show_in_rest'      => $show_in_rest,
 						'sanitize_callback' => 'number' === $config['type']
-								? static fn( $value ): float => (float) $value
+								? static fn( $value ): float => round( (float) $value, self::STORED_PRECISION )
 								: $config['sanitize'],
 						// Per post, not `edit_posts`: post types with their own
 						// capabilities work, and editing one post never grants
@@ -262,7 +270,9 @@ class Meta {
 	/**
 	 * Fire the geo_tagr_meta_saved action after meta is written.
 	 *
-	 * Called by Metabox::save() after all four keys are updated.
+	 * Called once the keys are written, by every write path: Metabox::save(),
+	 * QuickPostr::save(), and the shutdown sync in GeoTagger for writes made
+	 * through the REST API or other plugins.
 	 *
 	 * @param int $post_id Post ID.
 	 */

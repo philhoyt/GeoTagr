@@ -8,6 +8,7 @@
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 import useGeoLocation from './useGeoLocation';
+import { resetNominatimPacing } from '../nominatim';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -35,6 +36,10 @@ function mockFetch(body) {
 		Promise.resolve({ ok: true, json: () => Promise.resolve(body) })
 	);
 }
+
+beforeEach(() => {
+	resetNominatimPacing();
+});
 
 afterEach(() => {
 	delete navigator.geolocation;
@@ -101,6 +106,24 @@ describe('useGeoLocation().detect()', () => {
 		unmount();
 	});
 
+	it('rounds the device position to five decimals before using it', async () => {
+		mockPosition(41.1234567, -81.7654321);
+		mockFetch({ name: 'Cafe', display_name: '1 Main St' });
+		const { result, unmount } = renderHook({ provider: 'nominatim' });
+
+		let location;
+		await act(async () => {
+			location = await result.detect();
+		});
+
+		expect(location.lat).toBe(41.12346);
+		expect(location.lng).toBe(-81.76543);
+		expect(global.fetch.mock.calls[0][0]).toContain(
+			'lat=41.12346&lon=-81.76543'
+		);
+		unmount();
+	});
+
 	it('uses Nominatim for google without a proxy URL, and for anything else', async () => {
 		mockPosition(41.5, -81.7);
 		mockFetch({ display_name: 'Main Street, Cleveland, Ohio' });
@@ -141,4 +164,44 @@ describe('useGeoLocation().detect()', () => {
 		expect(location).toEqual({ lat: 1, lng: 2, place: '', address: '' });
 		unmount();
 	});
+
+	it.each([
+		['Nominatim', { provider: 'nominatim' }],
+		[
+			'the Google proxy',
+			{
+				provider: 'google',
+				proxyUrl: 'https://example.test/wp-json/geotagr/v1/geocode',
+				nonce: 'n1',
+			},
+		],
+	])(
+		'keeps the position when %s answers with an error status',
+		async (_, config) => {
+			mockPosition(41.5, -81.7);
+			global.fetch = jest.fn(() =>
+				Promise.resolve({
+					ok: false,
+					status: 403,
+					json: () => Promise.resolve({ code: 'rest_forbidden' }),
+				})
+			);
+			const { result, unmount } = renderHook(config);
+
+			let location;
+			await act(async () => {
+				location = await result.detect();
+			});
+
+			expect(location).toEqual({
+				lat: 41.5,
+				lng: -81.7,
+				place: '',
+				address: '',
+				lookupFailed: true,
+			});
+			expect(result.loading).toBe(false);
+			unmount();
+		}
+	);
 });

@@ -95,7 +95,8 @@ class Settings {
 		}
 
 		$content  = '<p class="privacy-policy-tutorial">' . esc_html__( 'GeoTagr attaches a location to posts. Review this text and adjust it for the geocoding provider you use.', 'geotagr' ) . '</p>';
-		$content .= '<p>' . esc_html__( 'For posts that have been tagged with a location, this site stores latitude and longitude coordinates, a place name, and a formatted address with the post. These values may be visible to anyone who can read the post and are available through the site\'s REST API. A location term containing the same coordinates is also created for grouping posts by place.', 'geotagr' ) . '</p>';
+		$content .= '<p>' . esc_html__( 'For posts that have been tagged with a location, this site stores latitude and longitude coordinates (to about one metre), a place name, and a formatted address with the post. A location can be added in the post editor, the classic editor, or, when the QuickPostr plugin is active, its post composer.', 'geotagr' ) . '</p>';
+		$content .= '<p>' . esc_html__( 'The place name is public to anyone who can read the post, including through the site\'s REST API. By default the coordinates and address are given through the REST API only to users who can edit the post; the site can instead publish the coordinates rounded to about 110 metres, or publish the coordinates and address exactly. Published posts are also grouped by place in a location term; if the site makes those terms public, they reveal the post\'s coordinates to about 11 metres.', 'geotagr' ) . '</p>';
 		$content .= '<p>' . esc_html__( 'When an editor uses "Use my location", their browser asks for permission and then shares the device\'s current position with the editor screen. Depending on the browser and operating system, the device may ask its own location service (for example Google, Apple or Microsoft) to work out that position. If the editor accepts the result, the coordinates are saved with the post as described above.', 'geotagr' ) . '</p>';
 		$content .= '<p>' . esc_html__( 'To turn a search or a position into an address, GeoTagr sends the search text, or the coordinates, to a geocoding service. Which service receives it depends on the provider chosen in GeoTagr\'s settings:', 'geotagr' ) . '</p>';
 		$content .= '<ul>';
@@ -143,7 +144,7 @@ class Settings {
 	/**
 	 * Read a single value from the saved option, falling back to the default.
 	 *
-	 * @param string $key      Option key (`allowed_post_types` or `taxonomy_public`).
+	 * @param string $key      Option key; one of the keys in self::DEFAULTS.
 	 * @param mixed  $fallback Value to return when the key is absent.
 	 * @return mixed
 	 */
@@ -253,7 +254,6 @@ class Settings {
 	public function sanitize( mixed $input ): array {
 		$input = is_array( $input ) ? $input : array();
 
-		// Validate post types against those actually registered.
 		$valid_types   = array_keys( get_post_types( array( 'public' => true ) ) );
 		$submitted     = isset( $input['allowed_post_types'] ) ? (array) $input['allowed_post_types'] : array();
 		$allowed_types = array_values( array_intersect( $submitted, $valid_types ) );
@@ -261,11 +261,9 @@ class Settings {
 		// An unchecked checkbox sends nothing — treat absence as false.
 		$taxonomy_public = ! empty( $input['taxonomy_public'] );
 
-		// Validate visibility against the known modes; fall back to private.
 		$submitted_vis            = isset( $input['rest_location_visibility'] ) ? (string) $input['rest_location_visibility'] : 'private';
 		$rest_location_visibility = in_array( $submitted_vis, self::VISIBILITY_MODES, true ) ? $submitted_vis : 'private';
 
-		// Validate provider against known list; fall back to nominatim.
 		$valid_providers    = array_merge( array( 'nominatim' ), self::KEYED_PROVIDERS );
 		$submitted_prov     = isset( $input['geocoding_provider'] ) ? (string) $input['geocoding_provider'] : 'nominatim';
 		$geocoding_provider = in_array( $submitted_prov, $valid_providers, true ) ? $submitted_prov : 'nominatim';

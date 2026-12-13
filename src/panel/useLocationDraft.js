@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from '@wordpress/element';
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
 import { geocodeReverse, geocodeSearch } from '../geocoding';
 import { announceResult } from '../announce';
+import { geolocationErrorMessage } from '../geolocation-errors';
 import {
 	classifySearchInput,
 	parseGoogleMapsUrl,
 	resolveMapLink,
 } from '../map-links';
-
-/** Stored precision: 5 decimals ≈ 1 m, more than the taxonomy's 4 needs. */
-const COORD_PRECISION = 1e5;
+import { MAX_LAT, MAX_LNG, roundCoord } from '../coords';
 
 /**
  * Minimum spacing between geocoding requests. The Nominatim usage policy
@@ -24,15 +29,11 @@ const DECIMAL = /^-?\d+(\.\d+)?$/;
 // Shared by every draft in the tab, so reopening the modal does not reset it.
 let lastRequestAt = 0;
 
-export function roundCoord(value) {
-	return Math.round(value * COORD_PRECISION) / COORD_PRECISION;
-}
-
 /**
  * Parse one coordinate field strictly: empty or malformed text is never 0.
  *
  * @param {string} text  Field text.
- * @param {number} limit Largest allowed absolute value (90 or 180).
+ * @param {number} limit Largest allowed absolute value (MAX_LAT or MAX_LNG).
  * @return {{value: ?number, error: string}} Parsed value, or null with an error.
  */
 function parseCoord(text, limit) {
@@ -67,8 +68,8 @@ function parseCoord(text, limit) {
  * @return {{lat: ?number, lng: ?number, latError: string, lngError: string, valid: boolean}} Result.
  */
 export function parseCoords(latText, lngText) {
-	const lat = parseCoord(latText, 90);
-	const lng = parseCoord(lngText, 180);
+	const lat = parseCoord(latText, MAX_LAT);
+	const lng = parseCoord(lngText, MAX_LNG);
 	let latError = lat.error;
 	if (lat.value === 0 && lng.value === 0) {
 		latError = __(
@@ -151,6 +152,386 @@ function schedule(timers, run) {
 }
 
 /**
+ * Run a text search and store its results, unless a newer search started.
+ *
+ * @param {string}        query     Search text.
+ * @param {() => boolean} isCurrent Whether this search is still the latest.
+ * @param {Object}        set       The draft's state setters.
+ */
+function fetchResults(query, isCurrent, set) {
+	geocodeSearch(query)
+		.then((found) => {
+			if (isCurrent()) {
+				set.setResults(found);
+				announceCount(found.length);
+			}
+		})
+		.catch(() => {
+			if (isCurrent()) {
+				set.setResults([]);
+				set.setError(__('Search failed. Please try again.', 'geotagr'));
+			}
+		})
+		.finally(() => {
+			if (isCurrent()) {
+				set.setSearching(false);
+				set.setHasSearched(true);
+			}
+		});
+}
+
+/**
+ * Fill the place and address for a point, unless the draft moved on.
+ *
+ * @param {number}        lat  Latitude, already rounded.
+ * @param {number}        lng  Longitude, already rounded.
+ * @param {() => boolean} live Whether this lookup is still wanted.
+ * @param {Object}        set  The draft's state setters.
+ */
+function fillNamesForPoint(lat, lng, live, set) {
+	geocodeReverse(lat, lng)
+		.then((result) => {
+			if (!live()) {
+				return;
+			}
+			if (!result) {
+				speak(__('Coordinates set. No place name found.', 'geotagr'));
+				return;
+			}
+			set.setFields((prev) => ({
+				...prev,
+				place: result.name ?? '',
+				address: result.address ?? '',
+				fromLookup: true,
+			}));
+			announceResult(result);
+		})
+		.catch(() => {
+			if (live()) {
+				set.setError(
+					__(
+						'Could not look up this point. Enter the place name and address by hand.',
+						'geotagr'
+					)
+				);
+			}
+		})
+		.finally(() => {
+			if (live()) {
+				set.setReversing(false);
+			}
+		});
+}
+
+/**
+ * Make a search result the draft's location, dropping lookups in flight.
+ *
+ * @param {Object} result A geocodeSearch() result.
+ * @param {Object} guards revisionRef and searchSeqRef.
+ * @param {Object} set    The draft's state setters.
+ */
+function applyResult(result, guards, set) {
+	guards.revisionRef.current++;
+	guards.searchSeqRef.current++;
+	set.setSearching(false);
+	set.setReversing(false);
+	set.setLocating(false);
+	set.setError('');
+	set.setFields({
+		latText: coordText(roundCoord(result.lat)),
+		lngText: coordText(roundCoord(result.lng)),
+		place: result.name ?? '',
+		address: result.address ?? '',
+		fromLookup: true,
+	});
+	announceResult(result);
+}
+
+/**
+ * Resolve a short map link and pick the point it leads to.
+ *
+ * @param {string}                                              link          Short link.
+ * @param {() => boolean}                                       current       Whether this lookup is still wanted.
+ * @param {Object}                                              set           The draft's state setters.
+ * @param {(lat: number, lng: number, message: string) => void} pickFromInput Picks a point and announces it.
+ */
+function readShortLink(link, current, set, pickFromInput) {
+	resolveMapLink(link)
+		.then((target) => {
+			if (!current()) {
+				return;
+			}
+			set.setSearching(false);
+			const read = parseGoogleMapsUrl(target);
+			if (read.ok) {
+				pickFromInput(
+					read.lat,
+					read.lng,
+					__('Location read from the link.', 'geotagr')
+				);
+			} else {
+				set.setError(linkError(read.reason));
+			}
+		})
+		.catch(() => {
+			if (current()) {
+				set.setSearching(false);
+				set.setError(linkError('unreachable'));
+			}
+		});
+}
+
+/**
+ * The point a pasted value names, or the error to show for it.
+ *
+ * @param {Object} input A non-text, non-short-link classifySearchInput() result.
+ * @return {{lat: number, lng: number, message: string}|{error: string}} Point and announcement, or error.
+ */
+function pointFromInput(input) {
+	if (input.kind === 'coords') {
+		return {
+			lat: input.lat,
+			lng: input.lng,
+			message: __('Location read from the coordinates.', 'geotagr'),
+		};
+	}
+	if (input.kind === 'maps-url' && input.result.ok) {
+		return {
+			lat: input.result.lat,
+			lng: input.result.lng,
+			message: __('Location read from the link.', 'geotagr'),
+		};
+	}
+	return {
+		error: linkError(
+			input.kind === 'other-url' ? 'not-google' : input.result.reason
+		),
+	};
+}
+
+/**
+ * The point side of the draft: picking a point and the device location.
+ *
+ * @param {Object} guards revisionRef, lookupRef, searchSeqRef and timersRef.
+ * @param {Object} set    The draft's state setters.
+ * @return {Object} pickPoint and locate.
+ */
+function useDraftPoint(guards, set) {
+	const { revisionRef, lookupRef, searchSeqRef, timersRef } = guards;
+
+	const pickPoint = useCallback(
+		(lat, lng) => {
+			const revision = ++revisionRef.current;
+			const lookup = ++lookupRef.current;
+			const live = () =>
+				revision === revisionRef.current &&
+				lookup === lookupRef.current;
+			searchSeqRef.current++;
+			const roundedLat = roundCoord(lat);
+			const roundedLng = roundCoord(lng);
+			const usable = parseCoords(
+				coordText(roundedLat),
+				coordText(roundedLng)
+			).valid;
+			set.setSearching(false);
+			set.setError('');
+			set.setLocating(false);
+			set.setReversing(usable);
+			// A new point makes the old names stale; the lookup refills them.
+			set.setFields({
+				latText: coordText(roundedLat),
+				lngText: coordText(roundedLng),
+				place: '',
+				address: '',
+				fromLookup: true,
+			});
+			// Out of range or 0,0: the fields show why, and nothing is sent.
+			if (usable) {
+				schedule(timersRef.current, () => {
+					if (live()) {
+						fillNamesForPoint(roundedLat, roundedLng, live, set);
+					}
+				});
+			}
+		},
+		[revisionRef, lookupRef, searchSeqRef, timersRef, set]
+	);
+
+	const locate = useCallback(() => {
+		if (!navigator.geolocation) {
+			set.setError(geolocationErrorMessage(null));
+			return;
+		}
+		const revision = ++revisionRef.current;
+		const current = () => revision === revisionRef.current;
+		set.setError('');
+		set.setLocating(true);
+		navigator.geolocation.getCurrentPosition(
+			(position) => {
+				if (current()) {
+					set.setLocating(false);
+					pickPoint(
+						position.coords.latitude,
+						position.coords.longitude
+					);
+				}
+			},
+			(err) => {
+				if (current()) {
+					set.setLocating(false);
+					set.setError(geolocationErrorMessage(err));
+				}
+			}
+		);
+	}, [revisionRef, set, pickPoint]);
+
+	return { pickPoint, locate };
+}
+
+/**
+ * Hand edits to the draft's fields.
+ *
+ * A typed coordinate is a new location: lookups in flight are dropped and
+ * names a lookup filled are cleared. A typed name only stops a reverse
+ * lookup from overwriting it.
+ *
+ * @param {Object} guards revisionRef, lookupRef and searchSeqRef.
+ * @param {Object} set    The draft's state setters.
+ * @return {Object} setCoordText and setDetail.
+ */
+function useDraftTyping(guards, set) {
+	const { revisionRef, lookupRef, searchSeqRef } = guards;
+
+	const setCoordText = useCallback(
+		(key, text) => {
+			revisionRef.current++;
+			searchSeqRef.current++;
+			set.setSearching(false);
+			set.setReversing(false);
+			set.setLocating(false);
+			set.setFields((prev) => ({
+				...prev,
+				[key]: text,
+				place: prev.fromLookup ? '' : prev.place,
+				address: prev.fromLookup ? '' : prev.address,
+				fromLookup: false,
+			}));
+		},
+		[revisionRef, searchSeqRef, set]
+	);
+
+	const setDetail = useCallback(
+		(key, text) => {
+			// A hand edit wins over a reverse lookup still running.
+			lookupRef.current++;
+			set.setReversing(false);
+			set.setFields((prev) => ({
+				...prev,
+				[key]: text,
+				fromLookup: false,
+			}));
+		},
+		[lookupRef, set]
+	);
+
+	return { setCoordText, setDetail };
+}
+
+/**
+ * The search side of the draft: text searches, result picks, and pasted
+ * coordinates and map links.
+ *
+ * @param {Object}                             guards    revisionRef, searchSeqRef and timersRef.
+ * @param {Object}                             set       The draft's state setters.
+ * @param {(lat: number, lng: number) => void} pickPoint useDraftPoint().pickPoint.
+ * @return {Object} search and selectResult.
+ */
+function useDraftSearch(guards, set, pickPoint) {
+	const { revisionRef, searchSeqRef, timersRef } = guards;
+
+	// Start a new search, dropping any search or link lookup in flight.
+	const nextSearch = useCallback(() => {
+		const seq = ++searchSeqRef.current;
+		set.setError('');
+		set.setSearching(false);
+		return seq;
+	}, [searchSeqRef, set]);
+
+	const selectResult = useCallback(
+		(result) => applyResult(result, guards, set),
+		[guards, set]
+	);
+
+	// Pick a point read from pasted text or a link, replacing old results.
+	const pickFromInput = useCallback(
+		(lat, lng, message) => {
+			set.setResults([]);
+			set.setHasSearched(false);
+			pickPoint(lat, lng);
+			speak(message);
+		},
+		[set, pickPoint]
+	);
+
+	const resolveShortLink = useCallback(
+		(link) => {
+			const seq = nextSearch();
+			const revision = revisionRef.current;
+			const current = () =>
+				seq === searchSeqRef.current &&
+				revision === revisionRef.current;
+			set.setSearching(true);
+			readShortLink(link, current, set, pickFromInput);
+		},
+		[nextSearch, revisionRef, searchSeqRef, set, pickFromInput]
+	);
+
+	const search = useCallback(
+		(query) => {
+			if (!query.trim()) {
+				set.setError(
+					__('Enter a place or address to search.', 'geotagr')
+				);
+				return;
+			}
+			const input = classifySearchInput(query);
+			if (input.kind === 'short-link') {
+				resolveShortLink(input.url);
+				return;
+			}
+			const seq = nextSearch();
+			if (input.kind === 'text') {
+				const isCurrent = () => seq === searchSeqRef.current;
+				set.setSearching(true);
+				// Superseded while queued: send nothing.
+				schedule(timersRef.current, () => {
+					if (isCurrent()) {
+						fetchResults(query, isCurrent, set);
+					}
+				});
+				return;
+			}
+			const point = pointFromInput(input);
+			if (point.error) {
+				set.setError(point.error);
+			} else {
+				pickFromInput(point.lat, point.lng, point.message);
+			}
+		},
+		[
+			set,
+			resolveShortLink,
+			nextSearch,
+			searchSeqRef,
+			timersRef,
+			pickFromInput,
+		]
+	);
+
+	return { search, selectResult };
+}
+
+/**
  * The location picker's working copy, separate from the post until applied.
  *
  * Every action that changes the location bumps a revision; a lookup whose
@@ -186,6 +567,22 @@ export default function useLocationDraft(initial) {
 	// point is unchanged, so a pending short-link resolve stays valid.
 	const lookupRef = useRef(0);
 	const timersRef = useRef(new Set());
+	const guards = useMemo(
+		() => ({ revisionRef, searchSeqRef, lookupRef, timersRef }),
+		[]
+	);
+	const set = useMemo(
+		() => ({
+			setFields,
+			setResults,
+			setSearching,
+			setHasSearched,
+			setReversing,
+			setLocating,
+			setError,
+		}),
+		[]
+	);
 
 	useEffect(() => {
 		const timers = timersRef.current;
@@ -199,289 +596,17 @@ export default function useLocationDraft(initial) {
 		};
 	}, []);
 
+	const point = useDraftPoint(guards, set);
+	const typing = useDraftTyping(guards, set);
+	const { search, selectResult } = useDraftSearch(
+		guards,
+		set,
+		point.pickPoint
+	);
 	const coords = parseCoords(fields.latText, fields.lngText);
 
-	/**
-	 * Start a new search, dropping any search or link lookup in flight.
-	 *
-	 * @return {number} The new search sequence.
-	 */
-	const nextSearch = useCallback(() => {
-		const seq = ++searchSeqRef.current;
-		setError('');
-		setSearching(false);
-		return seq;
-	}, []);
-
-	const textSearch = useCallback(
-		(query) => {
-			const seq = nextSearch();
-			setSearching(true);
-			schedule(timersRef.current, () => {
-				// Superseded while queued: send nothing.
-				if (seq !== searchSeqRef.current) {
-					return;
-				}
-				geocodeSearch(query)
-					.then((found) => {
-						if (seq === searchSeqRef.current) {
-							setResults(found);
-							announceCount(found.length);
-						}
-					})
-					.catch(() => {
-						if (seq === searchSeqRef.current) {
-							setResults([]);
-							setError(
-								__(
-									'Search failed. Please try again.',
-									'geotagr'
-								)
-							);
-						}
-					})
-					.finally(() => {
-						if (seq === searchSeqRef.current) {
-							setSearching(false);
-							setHasSearched(true);
-						}
-					});
-			});
-		},
-		[nextSearch]
-	);
-
-	const selectResult = useCallback((result) => {
-		revisionRef.current++;
-		searchSeqRef.current++;
-		setSearching(false);
-		setReversing(false);
-		setLocating(false);
-		setError('');
-		setFields({
-			latText: coordText(roundCoord(result.lat)),
-			lngText: coordText(roundCoord(result.lng)),
-			place: result.name ?? '',
-			address: result.address ?? '',
-			fromLookup: true,
-		});
-		announceResult(result);
-	}, []);
-
-	const pickPoint = useCallback((lat, lng) => {
-		const revision = ++revisionRef.current;
-		const lookup = ++lookupRef.current;
-		const live = () =>
-			revision === revisionRef.current && lookup === lookupRef.current;
-		searchSeqRef.current++;
-		setSearching(false);
-		const roundedLat = roundCoord(lat);
-		const roundedLng = roundCoord(lng);
-		const usable = parseCoords(
-			coordText(roundedLat),
-			coordText(roundedLng)
-		).valid;
-		setError('');
-		setLocating(false);
-		setReversing(usable);
-		// A new point makes the old names stale; the lookup refills them.
-		setFields({
-			latText: coordText(roundedLat),
-			lngText: coordText(roundedLng),
-			place: '',
-			address: '',
-			fromLookup: true,
-		});
-		// Out of range or 0,0: the fields show why, and nothing is sent.
-		if (!usable) {
-			return;
-		}
-		schedule(timersRef.current, () => {
-			if (!live()) {
-				return;
-			}
-			geocodeReverse(roundedLat, roundedLng)
-				.then((result) => {
-					if (!live() || !result) {
-						return;
-					}
-					setFields((prev) => ({
-						...prev,
-						place: result.name ?? '',
-						address: result.address ?? '',
-						fromLookup: true,
-					}));
-					announceResult(result);
-				})
-				.catch(() => {
-					if (live()) {
-						setError(
-							__(
-								'Could not look up this point. Enter the place name and address by hand.',
-								'geotagr'
-							)
-						);
-					}
-				})
-				.finally(() => {
-					if (live()) {
-						setReversing(false);
-					}
-				});
-		});
-	}, []);
-
-	/**
-	 * Pick a point read from pasted text or a link, replacing old results.
-	 *
-	 * @param {number} lat     Latitude.
-	 * @param {number} lng     Longitude.
-	 * @param {string} message What to announce.
-	 */
-	const pickFromInput = useCallback(
-		(lat, lng, message) => {
-			setResults([]);
-			setHasSearched(false);
-			pickPoint(lat, lng);
-			speak(message);
-		},
-		[pickPoint]
-	);
-
-	const resolveShortLink = useCallback(
-		(link) => {
-			const seq = nextSearch();
-			const revision = revisionRef.current;
-			const current = () =>
-				seq === searchSeqRef.current &&
-				revision === revisionRef.current;
-			setSearching(true);
-			resolveMapLink(link)
-				.then((target) => {
-					if (!current()) {
-						return;
-					}
-					setSearching(false);
-					const read = parseGoogleMapsUrl(target);
-					if (read.ok) {
-						pickFromInput(
-							read.lat,
-							read.lng,
-							__('Location read from the link.', 'geotagr')
-						);
-					} else {
-						setError(linkError(read.reason));
-					}
-				})
-				.catch(() => {
-					if (current()) {
-						setSearching(false);
-						setError(linkError('unreachable'));
-					}
-				});
-		},
-		[nextSearch, pickFromInput]
-	);
-
-	const search = useCallback(
-		(query) => {
-			if (!query.trim()) {
-				setError(__('Enter a place or address to search.', 'geotagr'));
-				return;
-			}
-			const input = classifySearchInput(query);
-			if (input.kind === 'text') {
-				textSearch(query);
-				return;
-			}
-			if (input.kind === 'short-link') {
-				resolveShortLink(input.url);
-				return;
-			}
-			nextSearch();
-			if (input.kind === 'coords') {
-				pickFromInput(
-					input.lat,
-					input.lng,
-					__('Location read from the coordinates.', 'geotagr')
-				);
-			} else if (input.kind === 'maps-url' && input.result.ok) {
-				pickFromInput(
-					input.result.lat,
-					input.result.lng,
-					__('Location read from the link.', 'geotagr')
-				);
-			} else {
-				setError(
-					linkError(
-						input.kind === 'other-url'
-							? 'not-google'
-							: input.result.reason
-					)
-				);
-			}
-		},
-		[textSearch, resolveShortLink, nextSearch, pickFromInput]
-	);
-
-	const locate = useCallback(() => {
-		if (!navigator.geolocation) {
-			setError(
-				__('Geolocation is not supported by your browser.', 'geotagr')
-			);
-			return;
-		}
-		const revision = ++revisionRef.current;
-		setError('');
-		setLocating(true);
-		navigator.geolocation.getCurrentPosition(
-			(position) => {
-				if (revision !== revisionRef.current) {
-					return;
-				}
-				setLocating(false);
-				pickPoint(position.coords.latitude, position.coords.longitude);
-			},
-			(err) => {
-				if (revision !== revisionRef.current) {
-					return;
-				}
-				setLocating(false);
-				setError(
-					err?.message ||
-						__('Could not retrieve your location.', 'geotagr')
-				);
-			}
-		);
-	}, [pickPoint]);
-
-	const setCoordText = useCallback((key, text) => {
-		revisionRef.current++;
-		searchSeqRef.current++;
-		setSearching(false);
-		setReversing(false);
-		setLocating(false);
-		setFields((prev) => ({
-			...prev,
-			[key]: text,
-			place: prev.fromLookup ? '' : prev.place,
-			address: prev.fromLookup ? '' : prev.address,
-			fromLookup: false,
-		}));
-	}, []);
-
-	const setDetail = useCallback((key, text) => {
-		// A hand edit wins over a reverse lookup still running.
-		lookupRef.current++;
-		setReversing(false);
-		setFields((prev) => ({ ...prev, [key]: text, fromLookup: false }));
-	}, []);
-
 	return {
-		latText: fields.latText,
-		lngText: fields.lngText,
-		place: fields.place,
-		address: fields.address,
+		...fields,
 		coords,
 		results,
 		searching,
@@ -493,11 +618,11 @@ export default function useLocationDraft(initial) {
 		isReady: coords.valid && !reversing && !locating,
 		search,
 		selectResult,
-		pickPoint,
-		locate,
-		setLatText: (text) => setCoordText('latText', text),
-		setLngText: (text) => setCoordText('lngText', text),
-		setPlace: (text) => setDetail('place', text),
-		setAddress: (text) => setDetail('address', text),
+		pickPoint: point.pickPoint,
+		locate: point.locate,
+		setLatText: (text) => typing.setCoordText('latText', text),
+		setLngText: (text) => typing.setCoordText('lngText', text),
+		setPlace: (text) => typing.setDetail('place', text),
+		setAddress: (text) => typing.setDetail('address', text),
 	};
 }

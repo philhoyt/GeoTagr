@@ -26,6 +26,19 @@ jobs:
           tools: composer
           coverage: none
 
+      # Five matrix jobs fetching every package from GitHub at once get
+      # rate-limited (HTTP 429); a shared cache keeps the zips between runs.
+      - name: Locate Composer cache
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
       - name: Install PHP dependencies
         run: composer install --no-interaction --prefer-dist
 
@@ -91,14 +104,28 @@ jobs:
           tools: composer
           coverage: none
 
+      # Five matrix jobs fetching every package from GitHub at once get
+      # rate-limited (HTTP 429); a shared cache keeps the zips between runs.
+      - name: Locate Composer cache
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
       - name: Install PHP dependencies
         run: composer install --no-interaction --prefer-dist
 
       - name: Build
         run: npm run build
 
+      # Xdebug in coverage mode, for the PHPUnit coverage floor below.
       - name: Start wp-env
-        run: npm run env:start
+        run: npm run env:start -- --xdebug=coverage
 
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
@@ -116,5 +143,8 @@ jobs:
           path: artifacts/
           retention-days: 7
 
-      - name: PHPUnit
-        run: npm run test:php
+      - name: PHPUnit (fails under 80% line coverage of includes/)
+        run: npm run test:php:coverage
+
+      - name: PHPUnit on multisite
+        run: npm run test:php:multisite

@@ -13,11 +13,10 @@
  * saved provider value (Mapbox was removed in 0.13.0).
  */
 
-import { NOMINATIM_BASE } from './nominatim';
+import { NOMINATIM_BASE, nominatimFetch } from './nominatim';
 
 const NOMINATIM_SEARCH = `${NOMINATIM_BASE}/search?format=jsonv2`;
 const NOMINATIM_REVERSE = `${NOMINATIM_BASE}/reverse?format=jsonv2`;
-const NOMINATIM_UA = `GeoTagr/${window.geoTagrData?.version ?? '1.0.0'}`;
 
 // Nominatim doesn't index suite/unit numbers — strip and retry.
 const UNIT_PATTERN = /,?\s*(ste|suite|apt|apartment|unit|#)\s*[\w-]+/gi;
@@ -45,9 +44,8 @@ export function config() {
 
 function nominatimForward(query) {
 	const url = (q) => `${NOMINATIM_SEARCH}&limit=1&q=${encodeURIComponent(q)}`;
-	const opts = { headers: { 'User-Agent': NOMINATIM_UA } };
 
-	return fetch(url(query), opts)
+	return nominatimFetch(url(query))
 		.then((r) => r.json())
 		.then((results) => {
 			if (results.length) {
@@ -57,7 +55,7 @@ function nominatimForward(query) {
 			if (stripped === query) {
 				return null;
 			}
-			return fetch(url(stripped), opts)
+			return nominatimFetch(url(stripped))
 				.then((r) => r.json())
 				.then((r2) => r2[0] ?? null);
 		})
@@ -74,9 +72,8 @@ function nominatimForward(query) {
 					address: result.display_name ?? '',
 				};
 			}
-			return fetch(
-				`${NOMINATIM_REVERSE}&lat=${result.lat}&lon=${result.lon}`,
-				{ headers: { 'User-Agent': NOMINATIM_UA } }
+			return nominatimFetch(
+				`${NOMINATIM_REVERSE}&lat=${result.lat}&lon=${result.lon}`
 			)
 				.then((r) => r.json())
 				.then((rev) => ({
@@ -96,9 +93,7 @@ function nominatimForward(query) {
 }
 
 function nominatimReverse(lat, lng) {
-	return fetch(`${NOMINATIM_REVERSE}&lat=${lat}&lon=${lng}`, {
-		headers: { 'User-Agent': NOMINATIM_UA },
-	})
+	return nominatimFetch(`${NOMINATIM_REVERSE}&lat=${lat}&lon=${lng}`)
 		.then((r) => r.json())
 		.then((data) => ({
 			lat,
@@ -158,7 +153,7 @@ const SEARCH_LIMIT = 5;
  * @param {Response} r Fetch response.
  * @return {Promise<Object|Array>} Parsed body.
  */
-function jsonOrReject(r) {
+export function jsonOrReject(r) {
 	if (!r.ok) {
 		return Promise.reject(new Error(r.statusText || String(r.status)));
 	}
@@ -167,7 +162,7 @@ function jsonOrReject(r) {
 
 function nominatimSearch(query) {
 	const url = `${NOMINATIM_SEARCH}&limit=${SEARCH_LIMIT}&q=${encodeURIComponent(query)}`;
-	return fetch(url)
+	return nominatimFetch(url)
 		.then(jsonOrReject)
 		.then((results) => {
 			if (!Array.isArray(results)) {

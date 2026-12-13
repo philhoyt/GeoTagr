@@ -67,4 +67,18 @@ class Test_Meta extends WP_UnitTestCase {
 
 		$this->assertSame( 'Filtered', $result['place'] );
 	}
+
+	/**
+	 * A coordinate written through the meta API keeps five decimals; text keys are untouched.
+	 */
+	public function test_coordinates_are_stored_to_five_decimals(): void {
+		( new Meta() )->register();
+		$post_id = self::factory()->post->create();
+
+		update_post_meta( $post_id, Meta::KEY_LAT, 41.123456789 );
+		update_post_meta( $post_id, Meta::KEY_LNG, '-81.987654321' );
+
+		$this->assertSame( '41.12346', (string) get_post_meta( $post_id, Meta::KEY_LAT, true ) );
+		$this->assertSame( '-81.98765', (string) get_post_meta( $post_id, Meta::KEY_LNG, true ) );
+	}
 }

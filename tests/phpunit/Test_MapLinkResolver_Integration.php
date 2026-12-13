@@ -131,6 +131,20 @@ class Test_MapLinkResolver_Integration extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The resolver shares the per-user budget and stops fetching once it is spent.
+	 */
+	public function test_rate_limit_returns_429(): void {
+		add_filter( 'geo_tagr_rate_limit', static fn(): int => 1 );
+
+		$this->assertSame( 200, $this->get( self::SHORT )->get_status() );
+		$limited = $this->get( self::SHORT );
+
+		$this->assertSame( 429, $limited->get_status() );
+		$this->assertCount( 1, $this->http_calls );
+		remove_all_filters( 'geo_tagr_rate_limit' );
+	}
+
+	/**
 	 * The older goo.gl/maps form is accepted.
 	 */
 	public function test_resolves_goo_gl_maps_link(): void {

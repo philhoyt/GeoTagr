@@ -26,8 +26,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class MapLinkResolver {
 
-	private const ROUTE     = '/resolve-link';
-	private const NAMESPACE = 'geotagr/v1';
+	private const ROUTE = '/resolve-link';
 
 	/**
 	 * Short-link hosts, each with the path prefix a link must have.
@@ -55,7 +54,7 @@ class MapLinkResolver {
 	 * @return string
 	 */
 	public static function url(): string {
-		return rest_url( self::NAMESPACE . self::ROUTE );
+		return Rest::url( self::ROUTE );
 	}
 
 	/**
@@ -63,7 +62,7 @@ class MapLinkResolver {
 	 */
 	public function register(): void {
 		register_rest_route(
-			self::NAMESPACE,
+			Rest::NAMESPACE,
 			self::ROUTE,
 			array(
 				'methods'             => \WP_REST_Server::READABLE,
@@ -93,6 +92,11 @@ class MapLinkResolver {
 		// Re-checked after sanitizing: the validator saw the raw value.
 		if ( ! self::is_short_link( $link ) ) {
 			return new \WP_Error( 'rest_invalid_param', __( 'Only Google Maps share links can be opened.', 'geotagr' ), array( 'status' => 400 ) );
+		}
+
+		$limited = Rest::consume_rate_limit();
+		if ( null !== $limited ) {
+			return $limited;
 		}
 
 		$response = wp_safe_remote_head(

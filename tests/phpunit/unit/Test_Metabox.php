@@ -59,6 +59,20 @@ class Test_Metabox extends WP_UnitTestCase {
 	}
 
 	/**
+	 * An array in the nonce field is refused, not passed to wp_verify_nonce().
+	 */
+	public function test_save_rejects_array_nonce(): void {
+		$post_id = self::factory()->post->create();
+
+		$_POST['_geo_tagr_nonce'] = array( wp_create_nonce( 'geo_tagr_metabox' ) );
+		$_POST['geo_tagr_lat']    = '41.4993';
+
+		$this->metabox->save( $post_id );
+
+		$this->assertSame( '', get_post_meta( $post_id, '_geo_tagr_lat', true ) );
+	}
+
+	/**
 	 * Post a valid metabox submission as the given user.
 	 *
 	 * @param int                  $post_id Post ID.
