@@ -169,20 +169,11 @@ class QuickPostr {
 		$meta = array(
 			Meta::KEY_LAT     => self::coordinate( $value['lat'] ?? null, Meta::MAX_LAT ),
 			Meta::KEY_LNG     => self::coordinate( $value['lng'] ?? null, Meta::MAX_LNG ),
-			Meta::KEY_PLACE   => isset( $value['place'] ) ? sanitize_text_field( (string) $value['place'] ) : null,
-			Meta::KEY_ADDRESS => isset( $value['address'] ) ? sanitize_text_field( (string) $value['address'] ) : null,
+			Meta::KEY_PLACE   => self::text( $value['place'] ?? null ),
+			Meta::KEY_ADDRESS => self::text( $value['address'] ?? null ),
 		);
 
-		$written = false;
-		foreach ( $meta as $key => $meta_value ) {
-			if ( null === $meta_value || '' === $meta_value ) {
-				continue;
-			}
-			update_post_meta( $post->ID, $key, $meta_value );
-			$written = true;
-		}
-
-		if ( $written ) {
+		if ( self::write_meta( $post->ID, $meta ) ) {
 			// The explicit save path: listeners hear about the location before
 			// QuickPostr's own quickpostr_post_saved fires, and the shutdown
 			// sync in GeoTagger skips a post that already fired.
@@ -190,6 +181,36 @@ class QuickPostr {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Write the keys that have a value; leave the others alone.
+	 *
+	 * @param int                              $post_id Post ID.
+	 * @param array<string, string|float|null> $meta    Meta key => value, null or '' to skip.
+	 * @return bool Whether any key was written.
+	 */
+	private static function write_meta( int $post_id, array $meta ): bool {
+		$written = false;
+		foreach ( $meta as $key => $meta_value ) {
+			if ( null === $meta_value || '' === $meta_value ) {
+				continue;
+			}
+			update_post_meta( $post_id, $key, $meta_value );
+			$written = true;
+		}
+
+		return $written;
+	}
+
+	/**
+	 * A submitted name to store, sanitized, or null when none was sent.
+	 *
+	 * @param mixed $value Submitted value.
+	 * @return string|null
+	 */
+	private static function text( mixed $value ): ?string {
+		return null === $value ? null : sanitize_text_field( (string) $value );
 	}
 
 	/**

@@ -4,6 +4,20 @@
 
 	<rule ref="WordPress"/>
 
+	<!-- Readability limits. Warning: refactor when next touched. Error: before commit. -->
+	<rule ref="Generic.Metrics.CyclomaticComplexity">
+		<properties>
+			<property name="complexity" value="10"/>
+			<property name="absoluteComplexity" value="20"/>
+		</properties>
+	</rule>
+	<rule ref="Generic.Metrics.NestingLevel">
+		<properties>
+			<property name="nestingLevel" value="4"/>
+			<property name="absoluteNestingLevel" value="6"/>
+		</properties>
+	</rule>
+
 	<config name="minimum_supported_wp_version" value="6.7"/>
 	<config name="testVersion" value="8.2-"/>
 
