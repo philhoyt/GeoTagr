@@ -3,6 +3,11 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
 import { geocodeReverse, geocodeSearch } from '../geocoding';
 import { announceResult } from '../announce';
+import {
+	classifySearchInput,
+	parseGoogleMapsUrl,
+	resolveMapLink,
+} from '../map-links';
 
 /** Stored precision: 5 decimals ≈ 1 m, more than the taxonomy's 4 needs. */
 const COORD_PRECISION = 1e5;
@@ -84,6 +89,47 @@ export function parseCoords(latText, lngText) {
 const coordText = (n) => (n === null || n === undefined ? '' : String(n));
 
 /**
+ * The error for search-box input that is a URL but not a readable location.
+ *
+ * @param {string} reason 'no-pin', 'not-google' or 'unreachable'.
+ * @return {string} Message.
+ */
+function linkError(reason) {
+	if (reason === 'no-pin') {
+		return __(
+			'That link has no pin in it. Drop a pin in Google Maps and share that.',
+			'geotagr'
+		);
+	}
+	if (reason === 'not-google') {
+		return __('Only Google Maps links are supported.', 'geotagr');
+	}
+	return __('Could not open that link.', 'geotagr');
+}
+
+/**
+ * Announce the count of search results.
+ *
+ * @param {number} count Results found.
+ */
+function announceCount(count) {
+	speak(
+		count
+			? sprintf(
+					/* translators: %d: number of results. */
+					_n(
+						'%d result found.',
+						'%d results found.',
+						count,
+						'geotagr'
+					),
+					count
+				)
+			: __('No results found.', 'geotagr')
+	);
+}
+
+/**
  * Run a geocoding request no sooner than MIN_INTERVAL_MS after the last.
  *
  * @param {Set<number>} timers Pending timer ids, cleared on unmount.
@@ -104,7 +150,9 @@ function schedule(timers, run) {
  *
  * Every action that changes the location bumps a revision; a lookup whose
  * revision is no longer current is dropped, so a slow answer never
- * overwrites a newer pick, result or typed value.
+ * overwrites a newer pick, result or typed value. Every search, and every
+ * location change, bumps the search sequence too, so a slow result list or
+ * short-link answer never lands after something newer.
  *
  * @param {{lat: ?number, lng: ?number, place: string, address: string}} initial Starting values.
  * @return {Object} Draft fields, lookup state and actions; see the return statement.
@@ -144,55 +192,56 @@ export default function useLocationDraft(initial) {
 
 	const coords = parseCoords(fields.latText, fields.lngText);
 
-	const search = useCallback((query) => {
-		if (!query.trim()) {
-			setError(__('Enter a place or address to search.', 'geotagr'));
-			return;
-		}
+	/**
+	 * Start a new search, dropping any search or link lookup in flight.
+	 *
+	 * @return {number} The new search sequence.
+	 */
+	const nextSearch = useCallback(() => {
 		const seq = ++searchSeqRef.current;
 		setError('');
-		setSearching(true);
-		schedule(timersRef.current, () => {
-			geocodeSearch(query)
-				.then((found) => {
-					if (seq !== searchSeqRef.current) {
-						return;
-					}
-					setResults(found);
-					speak(
-						found.length
-							? sprintf(
-									/* translators: %d: number of results. */
-									_n(
-										'%d result found.',
-										'%d results found.',
-										found.length,
-										'geotagr'
-									),
-									found.length
-								)
-							: __('No results found.', 'geotagr')
-					);
-				})
-				.catch(() => {
-					if (seq === searchSeqRef.current) {
-						setResults([]);
-						setError(
-							__('Search failed. Please try again.', 'geotagr')
-						);
-					}
-				})
-				.finally(() => {
-					if (seq === searchSeqRef.current) {
-						setSearching(false);
-						setHasSearched(true);
-					}
-				});
-		});
+		setSearching(false);
+		return seq;
 	}, []);
+
+	const textSearch = useCallback(
+		(query) => {
+			const seq = nextSearch();
+			setSearching(true);
+			schedule(timersRef.current, () => {
+				geocodeSearch(query)
+					.then((found) => {
+						if (seq === searchSeqRef.current) {
+							setResults(found);
+							announceCount(found.length);
+						}
+					})
+					.catch(() => {
+						if (seq === searchSeqRef.current) {
+							setResults([]);
+							setError(
+								__(
+									'Search failed. Please try again.',
+									'geotagr'
+								)
+							);
+						}
+					})
+					.finally(() => {
+						if (seq === searchSeqRef.current) {
+							setSearching(false);
+							setHasSearched(true);
+						}
+					});
+			});
+		},
+		[nextSearch]
+	);
 
 	const selectResult = useCallback((result) => {
 		revisionRef.current++;
+		searchSeqRef.current++;
+		setSearching(false);
 		setReversing(false);
 		setLocating(false);
 		setError('');
@@ -208,11 +257,17 @@ export default function useLocationDraft(initial) {
 
 	const pickPoint = useCallback((lat, lng) => {
 		const revision = ++revisionRef.current;
+		searchSeqRef.current++;
+		setSearching(false);
 		const roundedLat = roundCoord(lat);
 		const roundedLng = roundCoord(lng);
+		const usable = parseCoords(
+			coordText(roundedLat),
+			coordText(roundedLng)
+		).valid;
 		setError('');
 		setLocating(false);
-		setReversing(true);
+		setReversing(usable);
 		// A new point makes the old names stale; the lookup refills them.
 		setFields({
 			latText: coordText(roundedLat),
@@ -221,6 +276,10 @@ export default function useLocationDraft(initial) {
 			address: '',
 			fromLookup: true,
 		});
+		// Out of range or 0,0: the fields show why, and nothing is sent.
+		if (!usable) {
+			return;
+		}
 		schedule(timersRef.current, () => {
 			if (revision !== revisionRef.current) {
 				return;
@@ -256,6 +315,99 @@ export default function useLocationDraft(initial) {
 		});
 	}, []);
 
+	/**
+	 * Pick a point read from pasted text or a link, replacing old results.
+	 *
+	 * @param {number} lat     Latitude.
+	 * @param {number} lng     Longitude.
+	 * @param {string} message What to announce.
+	 */
+	const pickFromInput = useCallback(
+		(lat, lng, message) => {
+			setResults([]);
+			setHasSearched(false);
+			pickPoint(lat, lng);
+			speak(message);
+		},
+		[pickPoint]
+	);
+
+	const resolveShortLink = useCallback(
+		(link) => {
+			const seq = nextSearch();
+			const revision = revisionRef.current;
+			const current = () =>
+				seq === searchSeqRef.current &&
+				revision === revisionRef.current;
+			setSearching(true);
+			resolveMapLink(link)
+				.then((target) => {
+					if (!current()) {
+						return;
+					}
+					setSearching(false);
+					const read = parseGoogleMapsUrl(target);
+					if (read.ok) {
+						pickFromInput(
+							read.lat,
+							read.lng,
+							__('Location read from the link.', 'geotagr')
+						);
+					} else {
+						setError(linkError(read.reason));
+					}
+				})
+				.catch(() => {
+					if (current()) {
+						setSearching(false);
+						setError(linkError('unreachable'));
+					}
+				});
+		},
+		[nextSearch, pickFromInput]
+	);
+
+	const search = useCallback(
+		(query) => {
+			if (!query.trim()) {
+				setError(__('Enter a place or address to search.', 'geotagr'));
+				return;
+			}
+			const input = classifySearchInput(query);
+			if (input.kind === 'text') {
+				textSearch(query);
+				return;
+			}
+			if (input.kind === 'short-link') {
+				resolveShortLink(input.url);
+				return;
+			}
+			nextSearch();
+			if (input.kind === 'coords') {
+				pickFromInput(
+					input.lat,
+					input.lng,
+					__('Location read from the coordinates.', 'geotagr')
+				);
+			} else if (input.kind === 'maps-url' && input.result.ok) {
+				pickFromInput(
+					input.result.lat,
+					input.result.lng,
+					__('Location read from the link.', 'geotagr')
+				);
+			} else {
+				setError(
+					linkError(
+						input.kind === 'other-url'
+							? 'not-google'
+							: input.result.reason
+					)
+				);
+			}
+		},
+		[textSearch, resolveShortLink, nextSearch, pickFromInput]
+	);
+
 	const locate = useCallback(() => {
 		if (!navigator.geolocation) {
 			setError(
@@ -289,6 +441,8 @@ export default function useLocationDraft(initial) {
 
 	const setCoordText = useCallback((key, text) => {
 		revisionRef.current++;
+		searchSeqRef.current++;
+		setSearching(false);
 		setReversing(false);
 		setLocating(false);
 		setFields((prev) => ({

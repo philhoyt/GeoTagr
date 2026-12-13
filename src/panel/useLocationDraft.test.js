@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 import { speak } from '@wordpress/a11y';
 import { geocodeReverse, geocodeSearch } from '../geocoding';
+import { resolveMapLink } from '../map-links';
 import useLocationDraft, { parseCoords } from './useLocationDraft';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -13,6 +14,10 @@ jest.mock('@wordpress/a11y', () => ({ speak: jest.fn() }));
 jest.mock('../geocoding', () => ({
 	geocodeReverse: jest.fn(),
 	geocodeSearch: jest.fn(),
+}));
+jest.mock('../map-links', () => ({
+	...jest.requireActual('../map-links'),
+	resolveMapLink: jest.fn(),
 }));
 
 let container;
@@ -58,6 +63,7 @@ beforeEach(() => {
 	root = createRoot(container);
 	geocodeReverse.mockReset();
 	geocodeSearch.mockReset();
+	resolveMapLink.mockReset();
 	speak.mockClear();
 });
 
@@ -253,5 +259,121 @@ describe('useLocationDraft()', () => {
 		await flush(1000);
 		expect(draft.error).toBe('Search failed. Please try again.');
 		expect(draft.searching).toBe(false);
+	});
+});
+
+describe('useLocationDraft() search box links and coordinates', () => {
+	const SHORT = 'https://maps.app.goo.gl/x1';
+	const TARGET =
+		'https://www.google.com/maps/place/x/@41.31957,-81.62014,18z/data=!3d41.319722!4d-81.619444';
+
+	beforeEach(() => {
+		geocodeReverse.mockResolvedValue({ name: 'Rock', address: 'Woods' });
+	});
+
+	it('reads coordinates without searching, then looks up the point', async () => {
+		mount();
+		act(() => draft.search('41.3197, -81.6194'));
+		expect(draft.latText).toBe('41.3197');
+		expect(draft.lngText).toBe('-81.6194');
+		expect(speak).toHaveBeenCalledWith(
+			'Location read from the coordinates.'
+		);
+		await flush();
+		expect(geocodeSearch).not.toHaveBeenCalled();
+		expect(geocodeReverse).toHaveBeenCalledWith(41.3197, -81.6194);
+		expect(draft.place).toBe('Rock');
+	});
+
+	it('reads the pin from a full Google Maps URL without any request', async () => {
+		mount();
+		act(() => draft.search(TARGET));
+		expect(draft.latText).toBe('41.31972');
+		expect(draft.lngText).toBe('-81.61944');
+		await flush();
+		expect(geocodeSearch).not.toHaveBeenCalled();
+		expect(resolveMapLink).not.toHaveBeenCalled();
+	});
+
+	it('never sends a URL to the geocoder', async () => {
+		mount();
+		act(() => draft.search('https://example.com/rock'));
+		expect(draft.error).toBe('Only Google Maps links are supported.');
+		act(() => draft.search('https://www.google.com/maps/@41.3,-81.6,15z'));
+		expect(draft.error).toMatch('no pin');
+		await flush();
+		expect(geocodeSearch).not.toHaveBeenCalled();
+		expect(draft.latText).toBe('');
+	});
+
+	it('resolves a short link on the server, then picks its pin', async () => {
+		const link = deferred();
+		resolveMapLink.mockReturnValue(link.promise);
+		mount();
+		act(() => draft.search(SHORT));
+		expect(resolveMapLink).toHaveBeenCalledWith(SHORT);
+		expect(draft.searching).toBe(true);
+		await act(async () => link.resolve(TARGET));
+		expect(draft.searching).toBe(false);
+		expect(draft.latText).toBe('41.31972');
+		expect(speak).toHaveBeenCalledWith('Location read from the link.');
+		await flush();
+		expect(geocodeReverse).toHaveBeenCalledWith(41.31972, -81.61944);
+	});
+
+	it('shows an error when the short link cannot be opened', async () => {
+		resolveMapLink.mockRejectedValue(new Error('down'));
+		mount();
+		await act(async () => draft.search(SHORT));
+		expect(draft.error).toBe('Could not open that link.');
+		expect(draft.searching).toBe(false);
+	});
+
+	it('drops a short-link answer after a newer map pick', async () => {
+		const link = deferred();
+		resolveMapLink.mockReturnValue(link.promise);
+		mount();
+		act(() => draft.search(SHORT));
+		act(() => draft.pickPoint(10, 20));
+		await act(async () => link.resolve(TARGET));
+		expect(draft.latText).toBe('10');
+	});
+
+	it('drops a short-link answer after a newer text search', async () => {
+		const link = deferred();
+		resolveMapLink.mockReturnValue(link.promise);
+		geocodeSearch.mockResolvedValue([{ lat: 1, lng: 2, name: 'Cafe' }]);
+		mount();
+		act(() => draft.search(SHORT));
+		act(() => draft.search('Cafe'));
+		await act(async () => link.resolve(TARGET));
+		expect(draft.latText).toBe('');
+		await flush();
+		expect(draft.results).toHaveLength(1);
+	});
+
+	it('drops a slow text search after a link is read', async () => {
+		const found = deferred();
+		geocodeSearch.mockReturnValue(found.promise);
+		mount();
+		act(() => draft.search('Cafe'));
+		await flush();
+		act(() => draft.search('41.3, -81.6'));
+		await act(async () =>
+			found.resolve([{ lat: 1, lng: 2, name: 'Cafe' }])
+		);
+		expect(draft.results).toEqual([]);
+		expect(draft.searching).toBe(false);
+		expect(draft.latText).toBe('41.3');
+	});
+
+	it('fills out-of-range coordinates so the field errors, and looks nothing up', async () => {
+		mount();
+		act(() => draft.search('91, 10'));
+		expect(draft.latText).toBe('91');
+		expect(draft.coords.latError).toMatch('-90 and 90');
+		expect(draft.reversing).toBe(false);
+		await flush();
+		expect(geocodeReverse).not.toHaveBeenCalled();
 	});
 });
