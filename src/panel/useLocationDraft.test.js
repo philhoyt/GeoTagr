@@ -237,6 +237,49 @@ describe('useLocationDraft()', () => {
 		expect(geocodeSearch).toHaveBeenCalledTimes(2);
 	});
 
+	it('spaces requests queued in the same second', async () => {
+		geocodeReverse.mockResolvedValue(null);
+		geocodeSearch.mockResolvedValue([]);
+		mount();
+
+		act(() => draft.pickPoint(10, 20));
+		act(() => draft.search('cafe'));
+		await flush(0);
+		expect(geocodeReverse).toHaveBeenCalledTimes(1);
+		expect(geocodeSearch).not.toHaveBeenCalled();
+		await flush(1000);
+		expect(geocodeSearch).toHaveBeenCalledTimes(1);
+	});
+
+	it('never sends a search superseded while queued', async () => {
+		geocodeSearch.mockResolvedValue([]);
+		mount();
+
+		act(() => draft.search('a'));
+		act(() => draft.search('b'));
+		await flush(2000);
+		expect(geocodeSearch).toHaveBeenCalledTimes(1);
+		expect(geocodeSearch).toHaveBeenCalledWith('b');
+	});
+
+	it('keeps an address typed while the reverse lookup runs', async () => {
+		const lookup = deferred();
+		geocodeReverse.mockReturnValue(lookup.promise);
+		mount();
+
+		act(() => draft.pickPoint(10, 20));
+		await flush(0);
+		act(() => draft.setAddress('My address'));
+		expect(draft.reversing).toBe(false);
+		await act(async () =>
+			lookup.resolve({ name: 'Theirs', address: 'Their st' })
+		);
+		expect(draft.address).toBe('My address');
+		expect(draft.place).toBe('');
+		expect(draft.isReady).toBe(true);
+		expect(speak).not.toHaveBeenCalledWith('Location found: Theirs');
+	});
+
 	it('sends nothing after the draft is closed', async () => {
 		geocodeSearch.mockResolvedValue([]);
 		mount();
@@ -326,6 +369,17 @@ describe('useLocationDraft() search box links and coordinates', () => {
 		mount();
 		await act(async () => draft.search(SHORT));
 		expect(draft.error).toBe('Could not open that link.');
+		expect(draft.searching).toBe(false);
+	});
+
+	it('still applies a short link after a place name is typed', async () => {
+		const link = deferred();
+		resolveMapLink.mockReturnValue(link.promise);
+		mount();
+		act(() => draft.search(SHORT));
+		act(() => draft.setPlace('Typed'));
+		await act(async () => link.resolve(TARGET));
+		expect(draft.latText).toBe('41.31972');
 		expect(draft.searching).toBe(false);
 	});
 

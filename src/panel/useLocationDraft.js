@@ -132,16 +132,21 @@ function announceCount(count) {
 /**
  * Run a geocoding request no sooner than MIN_INTERVAL_MS after the last.
  *
+ * The slot is reserved when the request is queued, not when it runs, so
+ * requests queued within the same second are spaced out rather than all
+ * firing together when their timers expire. A run that turns out to be
+ * stale still uses its slot.
+ *
  * @param {Set<number>} timers Pending timer ids, cleared on unmount.
  * @param {() => void}  run    The request.
  */
 function schedule(timers, run) {
-	const wait = Math.max(0, lastRequestAt + MIN_INTERVAL_MS - Date.now());
+	const now = Date.now();
+	lastRequestAt = Math.max(now, lastRequestAt + MIN_INTERVAL_MS);
 	const id = setTimeout(() => {
 		timers.delete(id);
-		lastRequestAt = Date.now();
 		run();
-	}, wait);
+	}, lastRequestAt - now);
 	timers.add(id);
 }
 
@@ -176,6 +181,10 @@ export default function useLocationDraft(initial) {
 
 	const revisionRef = useRef(0);
 	const searchSeqRef = useRef(0);
+	// Bumped when the user types a place or address, so a reverse lookup
+	// still in flight never overwrites it. Separate from the revision: the
+	// point is unchanged, so a pending short-link resolve stays valid.
+	const lookupRef = useRef(0);
 	const timersRef = useRef(new Set());
 
 	useEffect(() => {
@@ -209,6 +218,10 @@ export default function useLocationDraft(initial) {
 			const seq = nextSearch();
 			setSearching(true);
 			schedule(timersRef.current, () => {
+				// Superseded while queued: send nothing.
+				if (seq !== searchSeqRef.current) {
+					return;
+				}
 				geocodeSearch(query)
 					.then((found) => {
 						if (seq === searchSeqRef.current) {
@@ -257,6 +270,9 @@ export default function useLocationDraft(initial) {
 
 	const pickPoint = useCallback((lat, lng) => {
 		const revision = ++revisionRef.current;
+		const lookup = ++lookupRef.current;
+		const live = () =>
+			revision === revisionRef.current && lookup === lookupRef.current;
 		searchSeqRef.current++;
 		setSearching(false);
 		const roundedLat = roundCoord(lat);
@@ -281,12 +297,12 @@ export default function useLocationDraft(initial) {
 			return;
 		}
 		schedule(timersRef.current, () => {
-			if (revision !== revisionRef.current) {
+			if (!live()) {
 				return;
 			}
 			geocodeReverse(roundedLat, roundedLng)
 				.then((result) => {
-					if (revision !== revisionRef.current || !result) {
+					if (!live() || !result) {
 						return;
 					}
 					setFields((prev) => ({
@@ -298,7 +314,7 @@ export default function useLocationDraft(initial) {
 					announceResult(result);
 				})
 				.catch(() => {
-					if (revision === revisionRef.current) {
+					if (live()) {
 						setError(
 							__(
 								'Could not look up this point. Enter the place name and address by hand.',
@@ -308,7 +324,7 @@ export default function useLocationDraft(initial) {
 					}
 				})
 				.finally(() => {
-					if (revision === revisionRef.current) {
+					if (live()) {
 						setReversing(false);
 					}
 				});
@@ -455,6 +471,9 @@ export default function useLocationDraft(initial) {
 	}, []);
 
 	const setDetail = useCallback((key, text) => {
+		// A hand edit wins over a reverse lookup still running.
+		lookupRef.current++;
+		setReversing(false);
 		setFields((prev) => ({ ...prev, [key]: text, fromLookup: false }));
 	}, []);
 
