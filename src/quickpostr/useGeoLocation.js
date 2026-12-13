@@ -1,5 +1,6 @@
 import { useState } from '@wordpress/element';
 import { NOMINATIM_BASE } from '../nominatim';
+import { roundCoord } from '../coords';
 
 /** getCurrentPosition() options: give up after 10 s, accept a fix up to a minute old. */
 const POSITION_OPTIONS = { timeout: 10000, maximumAge: 60000 };
@@ -94,8 +95,9 @@ export default function useGeoLocation(geocoding) {
 		setLoading(true);
 
 		try {
-			const { latitude: lat, longitude: lng } = (await getPosition())
-				.coords;
+			const { coords } = await getPosition();
+			const lat = roundCoord(coords.latitude);
+			const lng = roundCoord(coords.longitude);
 			const provider = geocoding?.provider ?? 'nominatim';
 
 			// Nominatim is the default and also the Mapbox fallback.

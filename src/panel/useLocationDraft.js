@@ -8,9 +8,7 @@ import {
 	parseGoogleMapsUrl,
 	resolveMapLink,
 } from '../map-links';
-
-/** Stored precision: 5 decimals ≈ 1 m, more than the taxonomy's 4 needs. */
-const COORD_PRECISION = 1e5;
+import { MAX_LAT, MAX_LNG, roundCoord } from '../coords';
 
 /**
  * Minimum spacing between geocoding requests. The Nominatim usage policy
@@ -24,15 +22,11 @@ const DECIMAL = /^-?\d+(\.\d+)?$/;
 // Shared by every draft in the tab, so reopening the modal does not reset it.
 let lastRequestAt = 0;
 
-export function roundCoord(value) {
-	return Math.round(value * COORD_PRECISION) / COORD_PRECISION;
-}
-
 /**
  * Parse one coordinate field strictly: empty or malformed text is never 0.
  *
  * @param {string} text  Field text.
- * @param {number} limit Largest allowed absolute value (90 or 180).
+ * @param {number} limit Largest allowed absolute value (MAX_LAT or MAX_LNG).
  * @return {{value: ?number, error: string}} Parsed value, or null with an error.
  */
 function parseCoord(text, limit) {
@@ -67,8 +61,8 @@ function parseCoord(text, limit) {
  * @return {{lat: ?number, lng: ?number, latError: string, lngError: string, valid: boolean}} Result.
  */
 export function parseCoords(latText, lngText) {
-	const lat = parseCoord(latText, 90);
-	const lng = parseCoord(lngText, 180);
+	const lat = parseCoord(latText, MAX_LAT);
+	const lng = parseCoord(lngText, MAX_LNG);
 	let latError = lat.error;
 	if (lat.value === 0 && lng.value === 0) {
 		latError = __(

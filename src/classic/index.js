@@ -4,6 +4,7 @@ import { __ } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
 import { geocodeForward, geocodeReverse } from '../geocoding';
 import { announceResult } from '../announce';
+import { roundCoord } from '../coords';
 
 /**
  * The metabox's buttons, error line and fields, plus whether a lookup is running.
@@ -117,7 +118,8 @@ function handleUseLocation(ui) {
 
 	navigator.geolocation.getCurrentPosition(
 		(position) => {
-			const { latitude, longitude } = position.coords;
+			const latitude = roundCoord(position.coords.latitude);
+			const longitude = roundCoord(position.coords.longitude);
 			setValue(ui.latInput, latitude);
 			setValue(ui.lngInput, longitude);
 

@@ -130,10 +130,10 @@ describe('Use my location', () => {
 		);
 	});
 
-	it('writes the position, then the reverse-geocoded names', async () => {
+	it('writes the position, rounded, then the reverse-geocoded names', async () => {
 		navigator.geolocation = {
 			getCurrentPosition: (resolve) =>
-				resolve({ coords: { latitude: 41.123456, longitude: -81.5 } }),
+				resolve({ coords: { latitude: 41.1234567, longitude: -81.5 } }),
 		};
 		geocodeReverse.mockResolvedValue({ name: '', address: 'Main St' });
 
@@ -141,8 +141,8 @@ describe('Use my location', () => {
 		expect(el('geo-tagr-use-location').textContent).toBe('Detecting…');
 		await flush();
 
-		expect(geocodeReverse).toHaveBeenCalledWith(41.123456, -81.5);
-		expect(el('geo_tagr_lat').value).toBe('41.123456');
+		expect(geocodeReverse).toHaveBeenCalledWith(41.12346, -81.5);
+		expect(el('geo_tagr_lat').value).toBe('41.12346');
 		expect(el('geo_tagr_lng').value).toBe('-81.5');
 		expect(el('geo_tagr_place').value).toBe('');
 		expect(el('geo_tagr_address').value).toBe('Main St');

@@ -101,6 +101,24 @@ describe('useGeoLocation().detect()', () => {
 		unmount();
 	});
 
+	it('rounds the device position to five decimals before using it', async () => {
+		mockPosition(41.1234567, -81.7654321);
+		mockFetch({ name: 'Cafe', display_name: '1 Main St' });
+		const { result, unmount } = renderHook({ provider: 'nominatim' });
+
+		let location;
+		await act(async () => {
+			location = await result.detect();
+		});
+
+		expect(location.lat).toBe(41.12346);
+		expect(location.lng).toBe(-81.76543);
+		expect(global.fetch.mock.calls[0][0]).toContain(
+			'lat=41.12346&lon=-81.76543'
+		);
+		unmount();
+	});
+
 	it('uses Nominatim for google without a proxy URL, and for anything else', async () => {
 		mockPosition(41.5, -81.7);
 		mockFetch({ display_name: 'Main Street, Cleveland, Ohio' });

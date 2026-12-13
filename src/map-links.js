@@ -8,6 +8,8 @@
  * includes/class-maplinkresolver.php; keep the two in step.
  */
 
+import { MAX_LAT, MAX_LNG } from './coords';
+
 /** Hosts whose /maps pages are read. Other Google domains are refused. */
 const GOOGLE_MAPS_HOSTS = ['www.google.com', 'google.com', 'maps.google.com'];
 
@@ -79,7 +81,7 @@ function dmsToDecimal({ sign, hemi: rawHemi, deg, min, sec }, axis) {
 		return null;
 	}
 	const d = parseFloat(deg);
-	const limit = axis === 'lat' ? 90 : 180;
+	const limit = axis === 'lat' ? MAX_LAT : MAX_LNG;
 	if (d > limit || (d === limit && (m > 0 || s > 0))) {
 		return null;
 	}
