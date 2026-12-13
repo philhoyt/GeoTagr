@@ -1,5 +1,5 @@
 {
 	"plugins": [ "." ],
 	"phpVersion": "8.2",
-	"core": null
+	"core": "WordPress/WordPress#7.2-branch"
 }
