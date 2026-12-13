@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback } from '@wordpress/element';
 import { NOMINATIM_BASE, nominatimFetch } from '../nominatim';
+import { jsonOrReject } from '../geocoding';
 
 /**
  * Minimum spacing between geocoding requests.
@@ -21,7 +22,7 @@ const RESULT_LIMIT = '5';
  * @param {?{lat: number, lng: number}} bias     Optional position to bias results towards.
  * @param {string}                      proxyUrl Proxy route URL.
  * @param {string}                      nonce    REST nonce.
- * @return {Promise<Array<{lat: number, lng: number, place: string, address: string}>>} Results; none for an error body.
+ * @return {Promise<Array<{lat: number, lng: number, place: string, address: string}>>} Results. Rejects on an error status.
  */
 async function searchViaProxy(query, bias, proxyUrl, nonce) {
 	const url = new URL(proxyUrl);
@@ -35,7 +36,7 @@ async function searchViaProxy(query, bias, proxyUrl, nonce) {
 	const res = await fetch(url.toString(), {
 		headers: { 'X-WP-Nonce': nonce },
 	});
-	const data = await res.json();
+	const data = await jsonOrReject(res);
 	let items = [];
 	if (Array.isArray(data)) {
 		items = data;
@@ -56,7 +57,7 @@ async function searchViaProxy(query, bias, proxyUrl, nonce) {
  * place when a result has no name.
  *
  * @param {string} query Search text.
- * @return {Promise<Array<{lat: number, lng: number, place: string, address: string}>>} Results.
+ * @return {Promise<Array<{lat: number, lng: number, place: string, address: string}>>} Results. Rejects on an error status or an unexpected body.
  */
 async function searchNominatim(query) {
 	const qs = new URLSearchParams({
@@ -65,7 +66,10 @@ async function searchNominatim(query) {
 		limit: RESULT_LIMIT,
 	});
 	const res = await nominatimFetch(`${NOMINATIM_BASE}/search?${qs}`);
-	const data = await res.json();
+	const data = await jsonOrReject(res);
+	if (!Array.isArray(data)) {
+		throw new Error('Unexpected Nominatim response');
+	}
 
 	return data.map((r) => ({
 		lat: parseFloat(r.lat),
@@ -87,15 +91,18 @@ async function searchNominatim(query) {
  * position rather than the server's IP.
  *
  * @param {Object} geocoding GeoTagr\QuickPostr::config(): provider, proxyUrl, nonce.
- * @return {{results: Array<{lat: number, lng: number, place: string, address: string}>, loading: boolean, hasSearched: boolean, usesNominatim: boolean, search: (query: string, bias?: {lat: number, lng: number}|null) => void, clearResults: () => void}}
+ * @return {{results: Array<{lat: number, lng: number, place: string, address: string}>, loading: boolean, hasSearched: boolean, failed: boolean, usesNominatim: boolean, search: (query: string, bias?: {lat: number, lng: number}|null) => void, clearResults: () => void}}
  *   search(query, bias?) runs a geocode request, delayed only as far as needed
  *   to respect MIN_INTERVAL_MS; hasSearched becomes true after the first
  *   completed search, so "No results" shows only after a real search.
+ *   failed is true when the last search errored (network, error status),
+ *   so it is not mistaken for a search with no matches.
  */
 export default function useGeocodeSearch(geocoding) {
 	const [results, setResults] = useState([]);
 	const [loading, setLoading] = useState(false);
 	const [hasSearched, setHasSearched] = useState(false);
+	const [failed, setFailed] = useState(false);
 	const timerRef = useRef(null);
 	const lastRequestRef = useRef(0);
 	const provider = geocoding?.provider ?? 'nominatim';
@@ -108,6 +115,7 @@ export default function useGeocodeSearch(geocoding) {
 		(query, bias = null) => {
 			clearTimeout(timerRef.current);
 
+			setFailed(false);
 			if (!query.trim()) {
 				setResults([]);
 				setHasSearched(false);
@@ -133,6 +141,7 @@ export default function useGeocodeSearch(geocoding) {
 					);
 				} catch {
 					setResults([]);
+					setFailed(true);
 				} finally {
 					setLoading(false);
 					setHasSearched(true);
@@ -149,12 +158,14 @@ export default function useGeocodeSearch(geocoding) {
 		setResults([]);
 		setLoading(false);
 		setHasSearched(false);
+		setFailed(false);
 	}, []);
 
 	return {
 		results,
 		loading,
 		hasSearched,
+		failed,
 		usesNominatim,
 		search,
 		clearResults,

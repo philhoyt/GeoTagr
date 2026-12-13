@@ -1,6 +1,7 @@
 import { useState } from '@wordpress/element';
 import { NOMINATIM_BASE, nominatimFetch } from '../nominatim';
 import { roundCoord } from '../coords';
+import { jsonOrReject } from '../geocoding';
 
 /** getCurrentPosition() options: give up after 10 s, accept a fix up to a minute old. */
 const POSITION_OPTIONS = { timeout: 10000, maximumAge: 60000 };
@@ -26,7 +27,7 @@ function getPosition() {
  * @param {number} lat       Latitude.
  * @param {number} lng       Longitude.
  * @param {Object} geocoding GeoTagr\QuickPostr::config(): proxyUrl, nonce.
- * @return {Promise<{lat: number, lng: number, place: string, address: string}>} The location.
+ * @return {Promise<{lat: number, lng: number, place: string, address: string}>} The location. Rejects on an error status.
  */
 async function reverseViaProxy(lat, lng, geocoding) {
 	const url = new URL(geocoding.proxyUrl);
@@ -37,7 +38,7 @@ async function reverseViaProxy(lat, lng, geocoding) {
 	const res = await fetch(url.toString(), {
 		headers: { 'X-WP-Nonce': geocoding.nonce ?? '' },
 	});
-	const data = await res.json();
+	const data = await jsonOrReject(res);
 
 	return {
 		lat,
@@ -53,12 +54,12 @@ async function reverseViaProxy(lat, lng, geocoding) {
  *
  * @param {number} lat Latitude.
  * @param {number} lng Longitude.
- * @return {Promise<{lat: number, lng: number, place: string, address: string}>} The location.
+ * @return {Promise<{lat: number, lng: number, place: string, address: string}>} The location; empty names for a spot Nominatim cannot name. Rejects on an error status.
  */
 async function reverseViaNominatim(lat, lng) {
 	const qs = new URLSearchParams({ lat, lon: lng, format: 'json' });
 	const res = await nominatimFetch(`${NOMINATIM_BASE}/reverse?${qs}`);
-	const data = await res.json();
+	const data = await jsonOrReject(res);
 
 	const place =
 		data.name ||
@@ -79,12 +80,13 @@ async function reverseViaNominatim(lat, lng) {
  * browser). All other providers call Nominatim directly.
  *
  * @param {Object} geocoding GeoTagr\QuickPostr::config(): provider, proxyUrl, nonce.
- * @return {{detect: () => Promise<{lat: number, lng: number, place: string, address: string}>, loading: boolean}}
+ * @return {{detect: () => Promise<{lat: number, lng: number, place: string, address: string, lookupFailed?: boolean}>, loading: boolean}}
  *   detect() requests the user's position, reverse-geocodes it and resolves
  *   to the location, coordinates rounded to five decimals. It rejects with
  *   Error('geolocation-unavailable') when the browser has no Geolocation
  *   API, the GeolocationPositionError (with .code) on denial, timeout or
- *   no fix, or the fetch/JSON error when the reverse lookup fails.
+ *   no fix. A failed reverse lookup does not reject: the position still
+ *   resolves, with empty names and lookupFailed: true.
  */
 export default function useGeoLocation(geocoding) {
 	const [loading, setLoading] = useState(false);
@@ -102,10 +104,15 @@ export default function useGeoLocation(geocoding) {
 			const lng = roundCoord(coords.longitude);
 			const provider = geocoding?.provider ?? 'nominatim';
 
-			// Nominatim unless Google is proxied.
-			return provider === 'google' && geocoding?.proxyUrl
-				? await reverseViaProxy(lat, lng, geocoding)
-				: await reverseViaNominatim(lat, lng);
+			try {
+				// Nominatim unless Google is proxied.
+				return provider === 'google' && geocoding?.proxyUrl
+					? await reverseViaProxy(lat, lng, geocoding)
+					: await reverseViaNominatim(lat, lng);
+			} catch {
+				// The position is good; only its name is missing.
+				return { lat, lng, place: '', address: '', lookupFailed: true };
+			}
 		} finally {
 			setLoading(false);
 		}

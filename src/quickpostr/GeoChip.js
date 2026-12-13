@@ -20,6 +20,13 @@ function detectErrorMessage(err) {
 }
 
 /**
+ * The message for a search that errored, as opposed to one with no matches.
+ *
+ * @return {string} Translated message.
+ */
+const SEARCH_FAILED = () => __('Search failed. Please try again.', 'geotagr');
+
+/**
  * A search result's button text: the place and the first two address
  * segments, or just the segments when the place repeats them.
  *
@@ -216,6 +223,24 @@ function GeoChipHeader({
 }
 
 /**
+ * What a finished search with nothing to list found: no matches, or an error.
+ *
+ * @param {Object} props
+ * @param {Object} props.search useGeocodeSearch() state.
+ */
+function SearchOutcome({ search }) {
+	const { results, loading, hasSearched, failed } = search;
+	if (loading || !hasSearched || results.length > 0) {
+		return null;
+	}
+	return (
+		<p className="qp-geo-search__no-results">
+			{failed ? SEARCH_FAILED() : __('No results found.', 'geotagr')}
+		</p>
+	);
+}
+
+/**
  * The open panel: detect, the error line, the search field and its results,
  * and the "use typed name" button.
  *
@@ -249,7 +274,7 @@ function GeoChipPanel({
 	onPick,
 	onUseTypedName,
 }) {
-	const { results, loading, hasSearched, usesNominatim } = search;
+	const { results, loading, usesNominatim } = search;
 	const hasResults = results.length > 0;
 	return (
 		<div className="qp-chip__panel" id={panelId}>
@@ -286,11 +311,7 @@ function GeoChipPanel({
 				</p>
 			)}
 
-			{!loading && hasSearched && trimmedQuery && !hasResults && (
-				<p className="qp-geo-search__no-results">
-					{__('No results found.', 'geotagr')}
-				</p>
-			)}
+			{trimmedQuery && <SearchOutcome search={search} />}
 
 			<GeoSearchResults
 				results={results}
@@ -328,8 +349,9 @@ function GeoChipPanel({
  * @param {boolean} loading     Whether a search is running.
  * @param {boolean} hasSearched Whether a search has completed.
  * @param {number}  count       Number of results.
+ * @param {boolean} failed      Whether the search errored.
  */
-function useSearchAnnouncement(loading, hasSearched, count) {
+function useSearchAnnouncement(loading, hasSearched, count, failed) {
 	const wasLoading = useRef(false);
 
 	useEffect(() => {
@@ -341,6 +363,10 @@ function useSearchAnnouncement(loading, hasSearched, count) {
 			return;
 		}
 		wasLoading.current = false;
+		if (failed) {
+			speak(SEARCH_FAILED(), 'assertive');
+			return;
+		}
 		speak(
 			count > 0
 				? sprintf(
@@ -355,7 +381,7 @@ function useSearchAnnouncement(loading, hasSearched, count) {
 					)
 				: __('No results found.', 'geotagr')
 		);
-	}, [loading, hasSearched, count]);
+	}, [loading, hasSearched, count, failed]);
 }
 
 /**
@@ -400,6 +426,41 @@ function searchFieldHandlers({ query, setQuery, geoData, searchState }) {
 	}
 
 	return { handleSearchChange, runSearch, handleSearchKeyDown };
+}
+
+/**
+ * Detect the device location and attach it.
+ *
+ * When only the name lookup failed, the position is attached anyway and
+ * the panel stays open, so a name can be typed and added with "Use as
+ * place name".
+ *
+ * @param {Object}                     args
+ * @param {() => Promise<Object>}      args.detect           useGeoLocation().detect.
+ * @param {(location: Object) => void} args.commit           Attaches and closes the panel.
+ * @param {(location: Object) => void} args.onLocationSelect Attaches only.
+ * @param {(message: string) => void}  args.setError         Shows an error line.
+ */
+async function attachDetected({ detect, commit, onLocationSelect, setError }) {
+	let location;
+	try {
+		location = await detect();
+	} catch (err) {
+		setError(detectErrorMessage(err));
+		return;
+	}
+	const { lookupFailed, ...picked } = location;
+	if (!lookupFailed) {
+		commit(picked);
+		return;
+	}
+	onLocationSelect(picked);
+	setError(
+		__(
+			'Location attached, but its place name could not be looked up. Type a name below to add one.',
+			'geotagr'
+		)
+	);
 }
 
 /**
@@ -468,11 +529,7 @@ function useGeoChipActions({
 			return;
 		}
 		setError('');
-		try {
-			commit(await detect());
-		} catch (err) {
-			setError(detectErrorMessage(err));
-		}
+		await attachDetected({ detect, commit, onLocationSelect, setError });
 	}
 
 	const { handleSearchChange, runSearch, handleSearchKeyDown } =
@@ -557,7 +614,8 @@ export default function GeoChip({
 	useSearchAnnouncement(
 		searchState.loading,
 		searchState.hasSearched,
-		searchState.results.length
+		searchState.results.length,
+		searchState.failed
 	);
 
 	// Move focus into the panel as it opens. Keyed on `isOpen` alone so typing

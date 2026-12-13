@@ -164,4 +164,44 @@ describe('useGeoLocation().detect()', () => {
 		expect(location).toEqual({ lat: 1, lng: 2, place: '', address: '' });
 		unmount();
 	});
+
+	it.each([
+		['Nominatim', { provider: 'nominatim' }],
+		[
+			'the Google proxy',
+			{
+				provider: 'google',
+				proxyUrl: 'https://example.test/wp-json/geotagr/v1/geocode',
+				nonce: 'n1',
+			},
+		],
+	])(
+		'keeps the position when %s answers with an error status',
+		async (_, config) => {
+			mockPosition(41.5, -81.7);
+			global.fetch = jest.fn(() =>
+				Promise.resolve({
+					ok: false,
+					status: 403,
+					json: () => Promise.resolve({ code: 'rest_forbidden' }),
+				})
+			);
+			const { result, unmount } = renderHook(config);
+
+			let location;
+			await act(async () => {
+				location = await result.detect();
+			});
+
+			expect(location).toEqual({
+				lat: 41.5,
+				lng: -81.7,
+				place: '',
+				address: '',
+				lookupFailed: true,
+			});
+			expect(result.loading).toBe(false);
+			unmount();
+		}
+	);
 });

@@ -157,6 +157,38 @@ describe('useGeocodeSearch().search()', () => {
 		unmount();
 	});
 
+	it.each([
+		['Nominatim', { provider: 'nominatim' }],
+		[
+			'the Google proxy',
+			{ provider: 'google', proxyUrl: PROXY, nonce: 'n1' },
+		],
+	])(
+		'marks a 502 from %s as failed, not as no results',
+		async (_, config) => {
+			global.fetch = jest.fn(() =>
+				Promise.resolve({
+					ok: false,
+					status: 502,
+					statusText: 'Bad Gateway',
+					json: () => Promise.resolve({ code: 'geotagr_upstream' }),
+				})
+			);
+			const { result, unmount } = renderHook(config);
+
+			await runSearch(result, 'cafe');
+
+			expect(result.results).toEqual([]);
+			expect(result.failed).toBe(true);
+			expect(result.hasSearched).toBe(true);
+
+			mockFetch([]);
+			await runSearch(result, 'cafe');
+			expect(result.failed).toBe(false);
+			unmount();
+		}
+	);
+
 	it('waits out the minimum interval between requests', async () => {
 		mockFetch([], []);
 		const { result, unmount } = renderHook({ provider: 'nominatim' });

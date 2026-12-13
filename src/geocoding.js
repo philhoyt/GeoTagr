@@ -153,7 +153,7 @@ const SEARCH_LIMIT = 5;
  * @param {Response} r Fetch response.
  * @return {Promise<Object|Array>} Parsed body.
  */
-function jsonOrReject(r) {
+export function jsonOrReject(r) {
 	if (!r.ok) {
 		return Promise.reject(new Error(r.statusText || String(r.status)));
 	}

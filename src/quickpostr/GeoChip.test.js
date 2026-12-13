@@ -188,6 +188,7 @@ describe('GeoChip detect', () => {
 		};
 		global.fetch = jest.fn(() =>
 			Promise.resolve({
+				ok: true,
 				json: () =>
 					Promise.resolve({
 						name: 'Park',
@@ -209,12 +210,37 @@ describe('GeoChip detect', () => {
 		expect(props.onToggle).toHaveBeenCalledTimes(1);
 		expect(document.activeElement).toBe($('.qp-chip__toggle'));
 	});
+
+	it('attaches the position and keeps the panel open when the name lookup fails', async () => {
+		navigator.geolocation = {
+			getCurrentPosition: (resolve) =>
+				resolve({ coords: { latitude: 1, longitude: 2 } }),
+		};
+		global.fetch = jest.fn(() =>
+			Promise.resolve({ ok: false, status: 502, json: () => ({}) })
+		);
+		const props = render();
+
+		click('.qp-geo-chip__detect');
+		await flush();
+
+		expect(props.onLocationSelect).toHaveBeenCalledWith({
+			lat: 1,
+			lng: 2,
+			place: '',
+			address: '',
+		});
+		expect(props.onToggle).not.toHaveBeenCalled();
+		expect(text('.qp-geo-error')).toBe(
+			'Location attached, but its place name could not be looked up. Type a name below to add one.'
+		);
+	});
 });
 
 describe('GeoChip search', () => {
 	function mockResults(body) {
 		global.fetch = jest.fn(() =>
-			Promise.resolve({ json: () => Promise.resolve(body) })
+			Promise.resolve({ ok: true, json: () => Promise.resolve(body) })
 		);
 	}
 
@@ -356,5 +382,24 @@ describe('GeoChip search', () => {
 
 		type('');
 		expect($('.qp-geo-search__results')).toBeNull();
+	});
+
+	it('says the search failed instead of reporting no results', async () => {
+		global.fetch = jest.fn(() =>
+			Promise.resolve({ ok: false, status: 403, json: () => ({}) })
+		);
+		render();
+
+		type('Corner');
+		click('.qp-geo-search__button');
+		await flush();
+
+		expect(text('.qp-geo-search__no-results')).toBe(
+			'Search failed. Please try again.'
+		);
+		expect(speak).toHaveBeenCalledWith(
+			'Search failed. Please try again.',
+			'assertive'
+		);
 	});
 });
