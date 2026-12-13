@@ -4,7 +4,7 @@ Tags: geolocation, geocoding, map, metadata, location
 Requires at least: 6.7
 Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 0.13.0
+Stable tag: 0.14.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -75,6 +75,18 @@ Location access is now decided per post. Users who can edit posts but not a part
 Anonymous REST API reads of latitude, longitude, and address now return 0, 0 and an empty address by default. A value of 0, 0 means redacted or absent, not a real coordinate; do not plot it. Logged-in users who can edit posts, including application-password clients, still receive stored values; the gate is role-level, so any contributor-and-above account reads coordinates on every post. Headless front ends, feeds, or map widgets that read coordinates anonymously need Settings > GeoTagr > Public API visibility set to "Rounded" or "Exact" (Exact restores the previous output). The place name stays public in every mode and can be a precise business or building name. Purge page and object caches after upgrading.
 
 == Changelog ==
+
+= 0.14.0 =
+* Added a limit of 60 location lookups per user per minute through GeoTagr's geocoding and map-link routes. Change it with the `geo_tagr_rate_limit` filter.
+* Changed stored coordinates to five decimal places, about a metre, in every editor.
+* Changed uninstall to also delete cached geocoding results and lookup counters, on every site of a network.
+* Changed the suggested privacy policy text to cover the REST visibility setting, public Geo Tags and the QuickPostr chip.
+* Fixed posts within about 11 metres of each other renaming their shared Geo Tag. The first post to use a Geo Tag now names it.
+* Fixed OpenStreetMap lookups from the classic meta box and QuickPostr chip going out faster than one a second, and a map pick and search sent together going out at once.
+* Fixed a reverse lookup overwriting a place name or address typed while it ran.
+* Fixed the QuickPostr chip showing "No results found" when a search failed. It now says the search failed, and when a place name cannot be looked up it keeps the location and lets you type one.
+* Fixed "Use my location" errors showing the browser's own text instead of a translated message, and the classic meta box announcing errors twice.
+* Fixed the QuickPostr chip saving a location on a post type GeoTagr is not enabled for, or with out-of-range coordinates.
 
 = 0.13.0 =
 * Added a location picker to the block editor. The GeoTagr panel now shows the saved location with Set location, Change location and Remove location buttons. The picker has address search with up to five results, a map you can click or drag the pin on, Use my location, and editable coordinates, place name and address. Nothing changes on the post until you choose "Use this location".

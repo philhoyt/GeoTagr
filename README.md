@@ -75,6 +75,7 @@ The chip is `build/quickpostr.js`, registered as the `geotagr-quickpostr` script
 | `geo_tagr_location_term` | filter | The resolved location term after sync |
 | `geo_tagr_rest_location_visibility` | filter | Visibility mode per request; receives the post as the fourth argument |
 | `geo_tagr_can_geocode` | filter | Who may call the geocoding proxy |
+| `geo_tagr_rate_limit` | filter | Lookups per user per minute through the geocoding proxy and map-link resolver, default 60; 0 turns the limit off. Receives the user ID |
 | `geo_tagr_geocode_request_args` | filter | Arguments for the outbound Google request |
 | `geo_tagr_geocode_result` | filter | The proxy result before it is cached |
 | `geo_tagr_geocode_cache_ttl` | filter | Cache lifetime in seconds, default one day |
