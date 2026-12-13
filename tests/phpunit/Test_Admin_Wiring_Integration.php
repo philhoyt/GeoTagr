@@ -280,18 +280,21 @@ class Test_Admin_Wiring_Integration extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The Location Name block registers with its translated editor script.
+	 * The Location Name block registers its editor script from block.json, translated from the plugin's folder.
 	 */
 	public function test_location_name_block_registers_editor_script(): void {
 		unregister_block_type( 'geotagr/location-name' );
 		( new \GeoTagr\LocationNameBlock() )->register();
 
-		$this->assertTrue( wp_script_is( 'geotagr-location-name-editor', 'registered' ) );
-		$this->assertSame( 'geotagr', wp_scripts()->registered['geotagr-location-name-editor']->textdomain );
+		$handle = 'geotagr-location-name-editor-script';
+		$this->assertTrue( wp_script_is( $handle, 'registered' ) );
+		$this->assertStringEndsWith( 'build/blocks/location-name/index.js', wp_scripts()->registered[ $handle ]->src );
+		$this->assertSame( 'geotagr', wp_scripts()->registered[ $handle ]->textdomain );
+		$this->assertStringEndsWith( 'languages', wp_scripts()->registered[ $handle ]->translations_path );
 
 		$block = WP_Block_Type_Registry::get_instance()->get_registered( 'geotagr/location-name' );
 		$this->assertNotNull( $block );
-		$this->assertContains( 'geotagr-location-name-editor', $block->editor_script_handles );
+		$this->assertContains( $handle, $block->editor_script_handles );
 	}
 
 	/**
