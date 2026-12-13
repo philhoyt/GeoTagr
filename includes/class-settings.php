@@ -144,7 +144,7 @@ class Settings {
 	/**
 	 * Read a single value from the saved option, falling back to the default.
 	 *
-	 * @param string $key      Option key (`allowed_post_types` or `taxonomy_public`).
+	 * @param string $key      Option key; one of the keys in self::DEFAULTS.
 	 * @param mixed  $fallback Value to return when the key is absent.
 	 * @return mixed
 	 */
@@ -254,7 +254,6 @@ class Settings {
 	public function sanitize( mixed $input ): array {
 		$input = is_array( $input ) ? $input : array();
 
-		// Validate post types against those actually registered.
 		$valid_types   = array_keys( get_post_types( array( 'public' => true ) ) );
 		$submitted     = isset( $input['allowed_post_types'] ) ? (array) $input['allowed_post_types'] : array();
 		$allowed_types = array_values( array_intersect( $submitted, $valid_types ) );
@@ -262,11 +261,9 @@ class Settings {
 		// An unchecked checkbox sends nothing — treat absence as false.
 		$taxonomy_public = ! empty( $input['taxonomy_public'] );
 
-		// Validate visibility against the known modes; fall back to private.
 		$submitted_vis            = isset( $input['rest_location_visibility'] ) ? (string) $input['rest_location_visibility'] : 'private';
 		$rest_location_visibility = in_array( $submitted_vis, self::VISIBILITY_MODES, true ) ? $submitted_vis : 'private';
 
-		// Validate provider against known list; fall back to nominatim.
 		$valid_providers    = array_merge( array( 'nominatim' ), self::KEYED_PROVIDERS );
 		$submitted_prov     = isset( $input['geocoding_provider'] ) ? (string) $input['geocoding_provider'] : 'nominatim';
 		$geocoding_provider = in_array( $submitted_prov, $valid_providers, true ) ? $submitted_prov : 'nominatim';

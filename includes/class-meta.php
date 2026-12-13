@@ -270,7 +270,9 @@ class Meta {
 	/**
 	 * Fire the geo_tagr_meta_saved action after meta is written.
 	 *
-	 * Called by Metabox::save() after all four keys are updated.
+	 * Called once the keys are written, by every write path: Metabox::save(),
+	 * QuickPostr::save(), and the shutdown sync in GeoTagger for writes made
+	 * through the REST API or other plugins.
 	 *
 	 * @param int $post_id Post ID.
 	 */
