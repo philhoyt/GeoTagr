@@ -26,6 +26,19 @@ jobs:
           tools: composer
           coverage: none
 
+      # Five matrix jobs fetching every package from GitHub at once get
+      # rate-limited (HTTP 429); a shared cache keeps the zips between runs.
+      - name: Locate Composer cache
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
       - name: Install PHP dependencies
         run: composer install --no-interaction --prefer-dist
 
@@ -90,6 +103,19 @@ jobs:
           php-version: '8.2'
           tools: composer
           coverage: none
+
+      # Five matrix jobs fetching every package from GitHub at once get
+      # rate-limited (HTTP 429); a shared cache keeps the zips between runs.
+      - name: Locate Composer cache
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Composer downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
 
       - name: Install PHP dependencies
         run: composer install --no-interaction --prefer-dist
