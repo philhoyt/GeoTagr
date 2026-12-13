@@ -174,6 +174,111 @@ test.describe('GeoTagr', () => {
 		);
 	});
 
+	test('coordinates and a full Google Maps URL set the pin without a search', async ({
+		admin,
+		editor,
+		page,
+	}) => {
+		await stubOpenStreetMap(page, {
+			name: 'Rock',
+			display_name: 'Rock, The Woods',
+		});
+		const searches = [];
+		page.on('request', (request) => {
+			if (/nominatim\.openstreetmap\.org\/search/.test(request.url())) {
+				searches.push(request.url());
+			}
+		});
+		await admin.createNewPost({ title: 'Pasted location post' });
+		await editor.openDocumentSettingsSidebar();
+		await openGeoTagrPanel(page);
+
+		const dialog = await openPicker(page);
+		const box = dialog.getByRole('textbox', {
+			name: 'Search for a place or address',
+		});
+		const searchButton = dialog.getByRole('button', {
+			name: 'Search',
+			exact: true,
+		});
+		const lat = dialog.getByRole('textbox', { name: 'Latitude' });
+		const lng = dialog.getByRole('textbox', { name: 'Longitude' });
+
+		await box.fill(`41°19'11"N 81°37'10"W`);
+		await searchButton.click();
+		await expect(lat).toHaveValue('41.31972');
+		await expect(lng).toHaveValue('-81.61944');
+		await expect(
+			dialog.getByRole('textbox', { name: 'Place name' })
+		).toHaveValue('Rock');
+
+		await box.fill(
+			'https://www.google.com/maps/place/x/@41.31957,-81.6201392,18.85z/data=!4m4!3m3!8m2!3d41.5!4d-81.5!18m1!1e1'
+		);
+		await searchButton.click();
+		await expect(lat).toHaveValue('41.5');
+		await expect(lng).toHaveValue('-81.5');
+
+		await box.fill('https://example.com/rock');
+		await searchButton.click();
+		await expect(
+			dialog.getByText('Only Google Maps links are supported.')
+		).toBeVisible();
+		expect(searches).toEqual([]);
+	});
+
+	test('a Google Maps short link is resolved and saved', async ({
+		admin,
+		editor,
+		page,
+		requestUtils,
+	}) => {
+		await stubOpenStreetMap(page, {
+			name: 'Rock',
+			display_name: 'Rock, The Woods',
+		});
+		const asked = [];
+		// The server's call to Google is covered by PHPUnit with a faked
+		// HTTP layer; here the route's answer is stubbed.
+		// A predicate, since the tests site may use ?rest_route= URLs.
+		await page.route(/resolve-link/, (route) => {
+			asked.push(new URL(route.request().url()).searchParams.get('url'));
+			return route.fulfill({
+				json: {
+					url: 'https://www.google.com/maps/place/x/@41.31957,-81.6201392,18.85z/data=!4m4!3m3!8m2!3d41.319722!4d-81.619444!18m1!1e1',
+				},
+			});
+		});
+		await admin.createNewPost({ title: 'Short link post' });
+		await editor.openDocumentSettingsSidebar();
+		await openGeoTagrPanel(page);
+
+		const dialog = await openPicker(page);
+		await dialog
+			.getByRole('textbox', { name: 'Search for a place or address' })
+			.fill('https://maps.app.goo.gl/5F7vnV7bL5sAcTJL6');
+		await dialog
+			.getByRole('button', { name: 'Search', exact: true })
+			.click();
+		await expect(
+			dialog.getByRole('textbox', { name: 'Latitude' })
+		).toHaveValue('41.31972');
+		expect(asked).toEqual(['https://maps.app.goo.gl/5F7vnV7bL5sAcTJL6']);
+		await expect(
+			dialog.getByRole('textbox', { name: 'Place name' })
+		).toHaveValue('Rock');
+		await dialog.getByRole('button', { name: 'Use this location' }).click();
+
+		await editor.saveDraft();
+		const postId = await editor.page.evaluate(() =>
+			window.wp.data.select('core/editor').getCurrentPostId()
+		);
+		const meta = await savedMeta(requestUtils, postId);
+		expect(meta._geo_tagr_lat).toBeCloseTo(41.31972, 5);
+		expect(meta._geo_tagr_lng).toBeCloseTo(-81.61944, 5);
+		expect(meta._geo_tagr_place).toBe('Rock');
+	});
+
 	test('clicking the map sets the point and fills the names', async ({
 		admin,
 		editor,
