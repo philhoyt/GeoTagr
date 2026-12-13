@@ -135,14 +135,35 @@ describe('useGeoLocation().detect()', () => {
 		});
 
 		expect(global.fetch.mock.calls[0][0]).toBe(
-			'https://nominatim.openstreetmap.org/reverse?lat=41.5&lon=-81.7&format=json'
+			'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=41.5&lon=-81.7'
 		);
+		// Like the block editor panel, an unnamed spot gets no place name
+		// rather than the first part of its address.
 		expect(location).toEqual({
 			lat: 41.5,
 			lng: -81.7,
-			place: 'Main Street',
+			place: '',
 			address: 'Main Street, Cleveland, Ohio',
 		});
+		unmount();
+	});
+
+	it('does not take a road name as the place, as the panel does not', async () => {
+		mockPosition(41.5, -81.7);
+		mockFetch({
+			name: 'Main Street',
+			category: 'highway',
+			display_name: 'Main Street, Cleveland, Ohio',
+		});
+		const { result, unmount } = renderHook({ provider: 'nominatim' });
+
+		let location;
+		await act(async () => {
+			location = await result.detect();
+		});
+
+		expect(location.place).toBe('');
+		expect(location.address).toBe('Main Street, Cleveland, Ohio');
 		unmount();
 	});
 

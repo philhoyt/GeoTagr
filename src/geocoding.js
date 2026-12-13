@@ -1,11 +1,12 @@
 /**
- * Provider-aware geocoding module.
+ * Provider-aware geocoding module: the one client every editor uses.
  *
- * Exports geocodeForward(query) and geocodeReverse(lat, lng).
- * Both return a normalised { lat, lng, name, address } object.
- *
- * The provider is read from window.geoTagrData at call time so
- * they reflect whatever was set server-side via wp_add_inline_script.
+ * createGeocoder( { provider, proxyUrl, nonce } ) returns search(),
+ * forward() and reverse(), each resolving to { lat, lng, name, address }.
+ * QuickPostr builds one from QuickPostr::config(). The block editor panel
+ * and classic metabox use geocodeSearch(), geocodeForward() and
+ * geocodeReverse(), which build one from window.geoTagrData at call time,
+ * as set server-side via wp_add_inline_script.
  *
  * Google is always proxied server-side, so its key never reaches the
  * browser; the server reports whether a key is saved via geocodingHasKey.
@@ -28,7 +29,12 @@ function stripUnit(query) {
 		.trim();
 }
 
-export function config() {
+/**
+ * The geocoder settings window.geoTagrData describes.
+ *
+ * @return {{provider: string, proxyUrl: string, nonce: string}} Settings for createGeocoder().
+ */
+function windowSettings() {
 	const data = window.geoTagrData ?? {};
 	// Google is proxied: the key stays on the server, so the server reports
 	// whether one is saved. Anything else, or Google without a key, is
@@ -37,7 +43,20 @@ export function config() {
 		data.geocodingProvider === 'google' && data.geocodingHasKey
 			? 'google'
 			: 'nominatim';
-	return { provider };
+	return {
+		provider,
+		proxyUrl: data.proxyUrl ?? '',
+		nonce: data.nonce ?? '',
+	};
+}
+
+/**
+ * The provider the editor's geocoding uses.
+ *
+ * @return {{provider: string}} 'google' when Google is proxied with a saved key, else 'nominatim'.
+ */
+export function config() {
+	return { provider: windowSettings().provider };
 }
 
 // ─── Nominatim ───────────────────────────────────────────────────────────────
@@ -46,7 +65,7 @@ function nominatimForward(query) {
 	const url = (q) => `${NOMINATIM_SEARCH}&limit=1&q=${encodeURIComponent(q)}`;
 
 	return nominatimFetch(url(query))
-		.then((r) => r.json())
+		.then(jsonOrReject)
 		.then((results) => {
 			if (results.length) {
 				return results[0];
@@ -56,7 +75,7 @@ function nominatimForward(query) {
 				return null;
 			}
 			return nominatimFetch(url(stripped))
-				.then((r) => r.json())
+				.then(jsonOrReject)
 				.then((r2) => r2[0] ?? null);
 		})
 		.then((result) => {
@@ -75,7 +94,7 @@ function nominatimForward(query) {
 			return nominatimFetch(
 				`${NOMINATIM_REVERSE}&lat=${result.lat}&lon=${result.lon}`
 			)
-				.then((r) => r.json())
+				.then(jsonOrReject)
 				.then((rev) => ({
 					lat: parseFloat(result.lat),
 					lng: parseFloat(result.lon),
@@ -94,7 +113,7 @@ function nominatimForward(query) {
 
 function nominatimReverse(lat, lng) {
 	return nominatimFetch(`${NOMINATIM_REVERSE}&lat=${lat}&lon=${lng}`)
-		.then((r) => r.json())
+		.then(jsonOrReject)
 		.then((data) => ({
 			lat,
 			lng,
@@ -107,12 +126,11 @@ function nominatimReverse(lat, lng) {
 // Google Places API blocks CORS, so all Google geocoding goes through a
 // WordPress REST endpoint that makes the request server-side.
 
-function googleProxy(params) {
-	const data = window.geoTagrData ?? {};
-	const url = new URL(data.proxyUrl, window.location.origin);
+function googleProxy(settings, params) {
+	const url = new URL(settings.proxyUrl, window.location.origin);
 	Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
 	return fetch(url.toString(), {
-		headers: { 'X-WP-Nonce': data.nonce ?? '' },
+		headers: { 'X-WP-Nonce': settings.nonce },
 	})
 		.then((r) => {
 			if (r.ok) {
@@ -129,8 +147,8 @@ function googleProxy(params) {
 		.then((result) => result ?? null);
 }
 
-function googleForward(query) {
-	return googleProxy({ type: 'forward', query }).then((result) => {
+function googleForward(settings, query) {
+	return googleProxy(settings, { type: 'forward', query }).then((result) => {
 		if (!result || !Array.isArray(result) || result.length === 0) {
 			return null;
 		}
@@ -138,8 +156,15 @@ function googleForward(query) {
 	});
 }
 
-function googleReverse(lat, lng) {
-	return googleProxy({ type: 'reverse', lat, lng });
+function googleReverse(settings, lat, lng) {
+	return googleProxy(settings, { type: 'reverse', lat, lng }).then(
+		(result) => ({
+			lat,
+			lng,
+			name: result?.name ?? '',
+			address: result?.address ?? '',
+		})
+	);
 }
 
 // ─── Multi-result search ─────────────────────────────────────────────────────
@@ -177,10 +202,17 @@ function nominatimSearch(query) {
 		});
 }
 
-function googleSearch(query) {
+function googleSearch(settings, query, bias) {
+	const params = { type: 'forward', query };
+	// The proxy passes a position on to Google as a locationBias, so results
+	// sit near the user rather than the server.
+	if (bias) {
+		params.lat = bias.lat;
+		params.lng = bias.lng;
+	}
 	// The proxy answers an array of matches, or an object such as
 	// { results: [], google_status: 'ZERO_RESULTS' } when nothing matched.
-	return googleProxy({ type: 'forward', query }).then((result) =>
+	return googleProxy(settings, params).then((result) =>
 		Array.isArray(result) ? result.slice(0, SEARCH_LIMIT) : []
 	);
 }
@@ -188,53 +220,82 @@ function googleSearch(query) {
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 /**
- * Search for places matching a query.
+ * Collapse runs of spaces and trim.
  *
- * Makes exactly one HTTP request, so callers that pace requests (the
- * Nominatim usage policy allows one per second) pace every request.
+ * @param {string} query Search text.
+ * @return {string} Normalised text.
+ */
+function normalise(query) {
+	return query.replace(/\s{2,}/g, ' ').trim();
+}
+
+/**
+ * Build a geocoding client for the given settings.
+ *
+ * Google needs both the provider and a proxy URL; anything else is
+ * Nominatim. Every method resolves to { lat, lng, name, address } objects
+ * and rejects on a network or provider error.
+ *
+ * @param {{provider?: string, proxyUrl?: string, nonce?: string}} settings Provider, proxy route URL and REST nonce.
+ * @return {{usesNominatim: boolean, search: (query: string, bias?: ?{lat: number, lng: number}) => Promise<Array<{lat: number, lng: number, name: string, address: string}>>, forward: (query: string) => Promise<?{lat: number, lng: number, name: string, address: string}>, reverse: (lat: number, lng: number) => Promise<{lat: number, lng: number, name: string, address: string}>}}
+ *   search() makes exactly one HTTP request and resolves to up to five
+ *   results, so callers that pace requests pace every request. A bias
+ *   position is used by Google only. forward() resolves to the best match
+ *   or null; reverse() to the named place at a point, its name empty when
+ *   there is none (a road is not a place).
+ */
+export function createGeocoder({
+	provider = 'nominatim',
+	proxyUrl = '',
+	nonce = '',
+} = {}) {
+	const settings = { proxyUrl, nonce };
+	const usesNominatim = !(provider === 'google' && proxyUrl);
+
+	return {
+		usesNominatim,
+		search: (query, bias = null) =>
+			usesNominatim
+				? nominatimSearch(normalise(query))
+				: googleSearch(settings, normalise(query), bias),
+		forward: (query) =>
+			usesNominatim
+				? nominatimForward(normalise(query))
+				: googleForward(settings, normalise(query)),
+		reverse: (lat, lng) =>
+			usesNominatim
+				? nominatimReverse(lat, lng)
+				: googleReverse(settings, lat, lng),
+	};
+}
+
+/**
+ * Search for places matching a query, with the editor's settings.
  *
  * @param {string} query Address or place name.
  * @return {Promise<Array<{lat: number, lng: number, name: string, address: string}>>} Up to five results; empty when nothing matched. Rejects on a network or provider error.
  */
 export function geocodeSearch(query) {
-	const normalised = query.replace(/\s{2,}/g, ' ').trim();
-	return config().provider === 'google'
-		? googleSearch(normalised)
-		: nominatimSearch(normalised);
+	return createGeocoder(windowSettings()).search(query);
 }
 
 /**
- * Forward geocode a query string.
- * Returns { lat, lng, name, address } or null if no result found.
+ * Forward geocode a query string, with the editor's settings.
  *
  * @param {string} query Address or place name to geocode.
  * @return {Promise<{lat: number, lng: number, name: string, address: string}|null>} Normalised result or null.
  */
 export function geocodeForward(query) {
-	const normalised = query.replace(/\s{2,}/g, ' ').trim();
-	const { provider } = config();
-	switch (provider) {
-		case 'google':
-			return googleForward(normalised);
-		default:
-			return nominatimForward(normalised);
-	}
+	return createGeocoder(windowSettings()).forward(query);
 }
 
 /**
- * Reverse geocode lat/lng coordinates.
- * Returns { lat, lng, name, address } or null if no result found.
+ * Reverse geocode lat/lng coordinates, with the editor's settings.
  *
  * @param {number} lat Latitude.
  * @param {number} lng Longitude.
- * @return {Promise<{lat: number, lng: number, name: string, address: string}|null>} Normalised result or null.
+ * @return {Promise<{lat: number, lng: number, name: string, address: string}>} Normalised result; empty name when the point has no named place.
  */
 export function geocodeReverse(lat, lng) {
-	const { provider } = config();
-	switch (provider) {
-		case 'google':
-			return googleReverse(lat, lng);
-		default:
-			return nominatimReverse(lat, lng);
-	}
+	return createGeocoder(windowSettings()).reverse(lat, lng);
 }

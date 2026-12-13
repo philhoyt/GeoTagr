@@ -1,6 +1,5 @@
-import { useState, useRef, useCallback } from '@wordpress/element';
-import { NOMINATIM_BASE, nominatimFetch } from '../nominatim';
-import { jsonOrReject } from '../geocoding';
+import { useState, useRef, useCallback, useMemo } from '@wordpress/element';
+import quickPostrGeocoder from './geocoder';
 
 /**
  * Minimum spacing between geocoding requests.
@@ -12,78 +11,10 @@ import { jsonOrReject } from '../geocoding';
  */
 const MIN_INTERVAL_MS = 1000;
 
-/** Results asked of Nominatim; the proxy asks Google for the same five. */
-const RESULT_LIMIT = '5';
-
 /**
- * Forward geocode through GeoTagr's server-side Google proxy.
- *
- * @param {string}                      query    Search text.
- * @param {?{lat: number, lng: number}} bias     Optional position to bias results towards.
- * @param {string}                      proxyUrl Proxy route URL.
- * @param {string}                      nonce    REST nonce.
- * @return {Promise<Array<{lat: number, lng: number, place: string, address: string}>>} Results. Rejects on an error status.
- */
-async function searchViaProxy(query, bias, proxyUrl, nonce) {
-	const url = new URL(proxyUrl);
-	url.searchParams.set('type', 'forward');
-	url.searchParams.set('query', query);
-	if (bias?.lat !== undefined && bias?.lng !== undefined) {
-		url.searchParams.set('lat', bias.lat);
-		url.searchParams.set('lng', bias.lng);
-	}
-
-	const res = await fetch(url.toString(), {
-		headers: { 'X-WP-Nonce': nonce },
-	});
-	const data = await jsonOrReject(res);
-	let items = [];
-	if (Array.isArray(data)) {
-		items = data;
-	} else if (data?.lat !== undefined) {
-		items = [data];
-	}
-
-	return items.map((r) => ({
-		lat: r.lat,
-		lng: r.lng,
-		place: r.name || '',
-		address: r.address || '',
-	}));
-}
-
-/**
- * Forward geocode with Nominatim, taking the first address segment as the
- * place when a result has no name.
- *
- * @param {string} query Search text.
- * @return {Promise<Array<{lat: number, lng: number, place: string, address: string}>>} Results. Rejects on an error status or an unexpected body.
- */
-async function searchNominatim(query) {
-	const qs = new URLSearchParams({
-		q: query,
-		format: 'json',
-		limit: RESULT_LIMIT,
-	});
-	const res = await nominatimFetch(`${NOMINATIM_BASE}/search?${qs}`);
-	const data = await jsonOrReject(res);
-	if (!Array.isArray(data)) {
-		throw new Error('Unexpected Nominatim response');
-	}
-
-	return data.map((r) => ({
-		lat: parseFloat(r.lat),
-		lng: parseFloat(r.lon),
-		place: r.name || r.display_name.split(',')[0].trim() || '',
-		address: r.display_name,
-	}));
-}
-
-/**
- * Provider-aware forward geocode hook.
- *
- *  - google  → GeoTagr's server-side proxy (/geotagr/v1/geocode), up to 5 results
- *  - others  → Nominatim /search, up to 5 results
+ * Provider-aware forward geocode hook, on the shared geocoder
+ * (src/geocoding.js): Google through GeoTagr's proxy, otherwise Nominatim,
+ * up to five results either way.
  *
  * search(query, bias) accepts an optional { lat, lng } bias. With the google
  * provider the coordinates are forwarded to the proxy, which passes them as
@@ -105,11 +36,13 @@ export default function useGeocodeSearch(geocoding) {
 	const [failed, setFailed] = useState(false);
 	const timerRef = useRef(null);
 	const lastRequestRef = useRef(0);
-	const provider = geocoding?.provider ?? 'nominatim';
-	const proxyUrl = geocoding?.proxyUrl ?? '';
-	const nonce = geocoding?.nonce ?? '';
-	// Nominatim unless Google is proxied.
-	const usesNominatim = !(provider === 'google' && proxyUrl);
+	const provider = geocoding?.provider;
+	const proxyUrl = geocoding?.proxyUrl;
+	const nonce = geocoding?.nonce;
+	const geocoder = useMemo(
+		() => quickPostrGeocoder({ provider, proxyUrl, nonce }),
+		[provider, proxyUrl, nonce]
+	);
 
 	const search = useCallback(
 		(query, bias = null) => {
@@ -134,11 +67,7 @@ export default function useGeocodeSearch(geocoding) {
 				lastRequestRef.current = Date.now();
 
 				try {
-					setResults(
-						usesNominatim
-							? await searchNominatim(query)
-							: await searchViaProxy(query, bias, proxyUrl, nonce)
-					);
+					setResults(await geocoder.search(query, bias));
 				} catch {
 					setResults([]);
 					setFailed(true);
@@ -150,7 +79,7 @@ export default function useGeocodeSearch(geocoding) {
 
 			timerRef.current = setTimeout(runSearch, wait);
 		},
-		[usesNominatim, proxyUrl, nonce]
+		[geocoder]
 	);
 
 	const clearResults = useCallback(() => {
@@ -166,7 +95,7 @@ export default function useGeocodeSearch(geocoding) {
 		loading,
 		hasSearched,
 		failed,
-		usesNominatim,
+		usesNominatim: geocoder.usesNominatim,
 		search,
 		clearResults,
 	};
